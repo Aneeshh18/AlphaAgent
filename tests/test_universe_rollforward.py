@@ -38,6 +38,24 @@ class _ActivationReceiptStore:
         ]
 
 
+class _ActivationReceiptChainStore:
+    def __init__(self, payloads: list[dict]) -> None:
+        self.payloads = payloads
+
+    def query(self, _sql: str, _params: tuple[str]) -> list[dict[str, str]]:
+        return [
+            {
+                "activation_id": payload["receipt"]["activation_id"],
+                "activation_payload_json": json.dumps(
+                    payload,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+            }
+            for payload in self.payloads
+        ]
+
+
 def _activation_lag_payload() -> dict:
     before = {"AAA", "BBB"}
     after = {"AAA", "GAM"}
@@ -64,7 +82,46 @@ def _activation_lag_payload() -> dict:
                 "as_of": "2026-07-25",
                 "fund": "IVV",
                 "tickers": ["AAA", "GAM"],
-            }
+            },
+        },
+    }
+
+
+def _second_hop_activation_lag_payload() -> dict:
+    """A second hop chained onto ``_activation_lag_payload``'s after-state.
+
+    GAM (added by the first hop) is removed again here and ZZZ is added, so
+    the two hops together net to zero visible change for GAM: it must never
+    appear in the reconciled chain's additions/deletions despite appearing in
+    one hop's raw change rows.
+    """
+
+    before = {"AAA", "GAM"}
+    after = {"AAA", "ZZZ"}
+    return {
+        "receipt": {
+            "activation_id": "uca-event-test-2",
+            "universe_id": "sp500",
+            "status": "accepted",
+            "policy_version": "governed-sp500-constituent-activation.v1",
+            "effective_date": "2026-07-26",
+            "before_member_set_sha256": _canonical_list_sha256(before),
+            "after_member_set_sha256": _canonical_list_sha256(after),
+        },
+        "change_rows": [
+            {"action": "addition", "effective_date": "2026-07-26", "ticker": "ZZZ"},
+            {"action": "deletion", "effective_date": "2026-07-26", "ticker": "GAM"},
+        ],
+        "post_event_reconciliation": {
+            "source_url": (
+                "https://www.ishares.com/us/products/239726/"
+                "ishares-core-s-p-500-etf/latest-holdings.csv"
+            ),
+            "review": {
+                "as_of": "2026-07-26",
+                "fund": "IVV",
+                "tickers": ["AAA", "ZZZ"],
+            },
         },
     }
 
@@ -139,7 +196,68 @@ def test_exact_immutable_activation_reconciles_component_divergence() -> None:
         "additions": ["GAM"],
         "deletions": ["BBB"],
         "lag_days": 2,
+        "chain": [
+            {
+                "activation_id": "uca-event-test",
+                "additions": ["GAM"],
+                "deletions": ["BBB"],
+                "effective_date": "2026-07-25",
+                "holdings_as_of": "2026-07-25",
+            }
+        ],
     }
+
+
+def test_two_chained_activations_reconcile_a_community_mirror_two_events_stale() -> None:
+    """A community mirror can lag more than one already-accepted activation.
+
+    Mirrors ``roll_forward_sp500_coverage``'s "one outstanding event" docstring
+    claim generalized to a bounded chain: the mirror is still stuck on the
+    state from *before* the first hop (AAA/BBB), while reviewed_tickers already
+    reflects both accepted hops (AAA/ZZZ). GAM only exists transiently between
+    the two hops and must not leak into the reconciled additions/deletions.
+    """
+
+    store = _ActivationReceiptChainStore(
+        [_second_hop_activation_lag_payload(), _activation_lag_payload()]
+    )
+    result = _accepted_activation_component_divergence(
+        store,  # type: ignore[arg-type]
+        universe_id="sp500",
+        target=datetime(2026, 7, 28, tzinfo=UTC).date(),
+        reviewed_tickers={"AAA", "ZZZ"},
+        component_tickers={"AAA", "BBB"},
+        missing_components=["ZZZ"],
+        unexpected_components=["BBB"],
+    )
+
+    assert result is not None
+    assert result["additions"] == ["ZZZ"]
+    assert result["deletions"] == ["BBB"]
+    assert result["activation_id"] == "uca-event-test-2"
+    assert result["effective_date"] == "2026-07-25"
+    assert result["lag_days"] == 3
+    assert [hop["activation_id"] for hop in result["chain"]] == [
+        "uca-event-test",
+        "uca-event-test-2",
+    ]
+
+
+def test_chain_walk_rejects_an_extra_unrelated_component_difference() -> None:
+    store = _ActivationReceiptChainStore(
+        [_second_hop_activation_lag_payload(), _activation_lag_payload()]
+    )
+    result = _accepted_activation_component_divergence(
+        store,  # type: ignore[arg-type]
+        universe_id="sp500",
+        target=datetime(2026, 7, 28, tzinfo=UTC).date(),
+        reviewed_tickers={"AAA", "ZZZ", "QQQ"},
+        component_tickers={"AAA", "BBB"},
+        missing_components=["QQQ", "ZZZ"],
+        unexpected_components=["BBB"],
+    )
+
+    assert result is None
 
 
 def test_activation_receipt_never_hides_an_extra_component_difference() -> None:
@@ -196,12 +314,8 @@ def _insert_receipt_bound_component_attestation(store: Store) -> None:
     common_tickers = {f"T{index:03d}" for index in range(502)}
     before_tickers = common_tickers | {"BBB"}
     after_tickers = common_tickers | {"GAM"}
-    payload["receipt"]["before_member_set_sha256"] = _canonical_list_sha256(
-        before_tickers
-    )
-    payload["receipt"]["after_member_set_sha256"] = _canonical_list_sha256(
-        after_tickers
-    )
+    payload["receipt"]["before_member_set_sha256"] = _canonical_list_sha256(before_tickers)
+    payload["receipt"]["after_member_set_sha256"] = _canonical_list_sha256(after_tickers)
     before_hash = payload["receipt"]["before_member_set_sha256"]
     after_hash = payload["receipt"]["after_member_set_sha256"]
     store.upsert_universe_membership(
@@ -319,8 +433,7 @@ def test_persistent_validator_rejects_tampered_ivv_holdings(tmp_path) -> None:
         payload = json.loads(row["activation_payload_json"])
         payload["post_event_reconciliation"]["review"]["tickers"].append("BBB")
         store.execute(
-            "UPDATE universe_constituent_change_activations "
-            "SET activation_payload_json = ?",
+            "UPDATE universe_constituent_change_activations SET activation_payload_json = ?",
             (json.dumps(payload, sort_keys=True, separators=(",", ":")),),
         )
         quality = {row["check"]: row for row in store.data_quality_report()}
@@ -487,9 +600,7 @@ def _archiving_fetcher(
             artifact_kind=context.artifact_kind,
             requested_at=now,
             received_at=now,
-            request_fingerprint=canonical_request_fingerprint(
-                {"method": "GET", "url": url}
-            ),
+            request_fingerprint=canonical_request_fingerprint({"method": "GET", "url": url}),
             adapter_name=context.adapter_name,
             adapter_version=context.adapter_version,
             parser_version=context.parser_version,
@@ -653,19 +764,25 @@ def test_no_change_attestation_extends_every_reference_window_atomically(
         ]
         assert lineage_matches[0]["ticker"] == "AAA"
         assert store.query("SELECT COUNT(*) AS n FROM raw_snapshots")[0]["n"] == 2
-        assert store.query(
-            """
+        assert (
+            store.query(
+                """
             SELECT
                 COUNT(*) FILTER (WHERE effective_end = DATE '2026-07-24') AS identities
             FROM security_identity_assignments
             """
-        )[0]["identities"] == 2
-        assert store.query(
-            """
+            )[0]["identities"]
+            == 2
+        )
+        assert (
+            store.query(
+                """
             SELECT COUNT(*) FILTER (WHERE data_end = DATE '2026-07-24') AS mappings
             FROM provider_symbol_history
             """
-        )[0]["mappings"] == 2
+            )[0]["mappings"]
+            == 2
+        )
     finally:
         store.close()
 
@@ -733,9 +850,7 @@ def test_future_effective_official_change_allows_only_pre_effective_coverage(
         assert result.relevant_release_count == 0
         assert len(store.universe_membership_on("sp500", "2026-07-23")) == 2
         attestation = store.universe_coverage_attestations(1)[0]
-        future = json.loads(attestation["mismatch_detail_json"])[
-            "future_effective_releases"
-        ]
+        future = json.loads(attestation["mismatch_detail_json"])["future_effective_releases"]
         assert future == [
             {
                 "release_date": "2026-07-22",

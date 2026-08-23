@@ -157,9 +157,9 @@ def test_verified_single_snapshot_reader_binds_metadata_and_bytes(tmp_path) -> N
         assert staged["snapshot_id"] == result.snapshot_id
         assert staged["parsed_rows_rejected"] is None
         assert staged["parsed_rejection_codes"] is None
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM ingest_log WHERE run_id = 'staged-run'"
-        ) == [{"n": 0}]
+        assert store.query("SELECT COUNT(*) AS n FROM ingest_log WHERE run_id = 'staged-run'") == [
+            {"n": 0}
+        ]
     finally:
         store.close()
 
@@ -379,10 +379,13 @@ def test_legacy_sp500_change_snapshot_promotes_once_and_replays(tmp_path) -> Non
         assert len(evidence["parsed_rows_sha256"]) == 64
         assert evidence["parsed_rows_rejected"] == 0
         assert evidence["parsed_rejection_codes"] is None
-        assert verify_raw_snapshots(
-            store=store,
-            project_root=tmp_path,
-        ).replayed_snapshots == 1
+        assert (
+            verify_raw_snapshots(
+                store=store,
+                project_root=tmp_path,
+            ).replayed_snapshots
+            == 1
+        )
     finally:
         store.close()
 
@@ -425,9 +428,9 @@ def test_legacy_sp500_change_promotion_binds_request_before_mutation(tmp_path) -
                 expected_adapter_version="1",
                 project_root=tmp_path,
             )
-        assert store.query(
-            "SELECT parser_version, parsed_row_count FROM raw_snapshots"
-        ) == [{"parser_version": "1", "parsed_row_count": None}]
+        assert store.query("SELECT parser_version, parsed_row_count FROM raw_snapshots") == [
+            {"parser_version": "1", "parsed_row_count": None}
+        ]
     finally:
         store.close()
 

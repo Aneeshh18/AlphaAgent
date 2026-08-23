@@ -46,9 +46,7 @@ def test_named_generation_preserves_overwritten_and_later_accepted_facts(
     )
 
     store.upsert_fundamentals([_fundamental(999.0)])
-    store.upsert_fundamentals(
-        [_fundamental(200.0, as_of_date="2024-03-01")]
-    )
+    store.upsert_fundamentals([_fundamental(200.0, as_of_date="2024-03-01")])
 
     current = store.pit_factor_fundamentals(
         "AAA",
@@ -165,24 +163,28 @@ def test_legacy_projection_migration_is_marked_and_seeded_atomically(tmp_path) -
         legacy.close()
 
     store = Store(path, allow_schema_upgrade=True)
-    assert store.query(
-        "SELECT COUNT(*) AS n FROM schema_migrations WHERE name = ?",
-        (FUNDAMENTAL_EVIDENCE_VERSIONS_MIGRATION,),
-    )[0]["n"] == 1
+    assert (
+        store.query(
+            "SELECT COUNT(*) AS n FROM schema_migrations WHERE name = ?",
+            (FUNDAMENTAL_EVIDENCE_VERSIONS_MIGRATION,),
+        )[0]["n"]
+        == 1
+    )
     assert store.query("SELECT COUNT(*) AS n FROM fundamental_versions")[0]["n"] == 1
-    assert store.query("SELECT recorded_at FROM fundamental_versions")[0][
-        "recorded_at"
-    ] is None
+    assert store.query("SELECT recorded_at FROM fundamental_versions")[0]["recorded_at"] is None
     generation = store.create_fundamental_evidence_generation(
         purpose="migration.proof",
         decision_date="2024-06-30",
     )
-    assert store.pit_factor_fundamentals(
-        "AAA",
-        "2024-06-30",
-        ["revenue"],
-        evidence_generation_id=generation.generation_id,
-    )[0]["value"] == 100.0
+    assert (
+        store.pit_factor_fundamentals(
+            "AAA",
+            "2024-06-30",
+            ["revenue"],
+            evidence_generation_id=generation.generation_id,
+        )[0]["value"]
+        == 100.0
+    )
 
 
 def test_upsert_versions_the_resolved_projection_after_identity_merge(tmp_path) -> None:
@@ -201,9 +203,7 @@ def test_upsert_versions_the_resolved_projection_after_identity_merge(tmp_path) 
         decision_date="2024-06-30",
     )
 
-    store.upsert_fundamentals(
-        [_fundamental(125.0, issuer_id=None, security_id=None)]
-    )
+    store.upsert_fundamentals([_fundamental(125.0, issuer_id=None, security_id=None)])
     after = store.create_fundamental_evidence_generation(
         purpose="identity.merge.after",
         decision_date="2024-06-30",
@@ -274,27 +274,36 @@ def test_purge_appends_tombstone_and_preserves_prior_generation(tmp_path) -> Non
         decision_date="2024-06-30",
     )
 
-    assert store.pit_factor_fundamentals(
-        "AAA",
-        "2024-06-30",
-        ["ebitda"],
-        evidence_generation_id=before.generation_id,
-    )[0]["value"] == 75.0
-    assert store.pit_factor_fundamentals(
-        "AAA",
-        "2024-06-30",
-        ["ebitda"],
-        evidence_generation_id=after.generation_id,
-    ) == []
-    assert store.query(
-        """
+    assert (
+        store.pit_factor_fundamentals(
+            "AAA",
+            "2024-06-30",
+            ["ebitda"],
+            evidence_generation_id=before.generation_id,
+        )[0]["value"]
+        == 75.0
+    )
+    assert (
+        store.pit_factor_fundamentals(
+            "AAA",
+            "2024-06-30",
+            ["ebitda"],
+            evidence_generation_id=after.generation_id,
+        )
+        == []
+    )
+    assert (
+        store.query(
+            """
         SELECT is_deleted
         FROM fundamental_versions
         WHERE ticker = 'AAA' AND metric = 'ebitda'
         ORDER BY version_sequence DESC
         LIMIT 1
         """
-    )[0]["is_deleted"] is True
+        )[0]["is_deleted"]
+        is True
+    )
     report = {row["check"]: row for row in store.data_quality_report()}
     assert report["fundamental_evidence_latest_projection_mismatch"]["status"] == "ok"
 
@@ -324,14 +333,17 @@ def test_quarantine_appends_deletion_tombstone(tmp_path) -> None:
     assert store.quarantine_invalid_fundamental_periods() == 1
     assert store.query("SELECT COUNT(*) AS n FROM fundamentals")[0]["n"] == 0
     assert store.query("SELECT COUNT(*) AS n FROM fundamentals_quarantine")[0]["n"] == 1
-    assert store.query(
-        """
+    assert (
+        store.query(
+            """
         SELECT is_deleted
         FROM fundamental_versions
         ORDER BY version_sequence DESC
         LIMIT 1
         """
-    )[0]["is_deleted"] is True
+        )[0]["is_deleted"]
+        is True
+    )
     report = {row["check"]: row for row in store.data_quality_report()}
     assert report["fundamental_evidence_latest_projection_mismatch"]["status"] == "ok"
 
@@ -346,9 +358,7 @@ def test_data_quality_detects_projection_history_divergence(
     if corruption == "delete":
         store.execute("DELETE FROM fundamentals WHERE ticker = 'AAA'")
     else:
-        store.execute(
-            "UPDATE fundamentals SET value = 999 WHERE ticker = 'AAA'"
-        )
+        store.execute("UPDATE fundamentals SET value = 999 WHERE ticker = 'AAA'")
 
     report = {row["check"]: row for row in store.data_quality_report()}
     assert report["fundamental_evidence_latest_projection_mismatch"] == {
@@ -401,9 +411,7 @@ def test_tombstone_append_rolls_back_when_projection_delete_fails(
 
     assert store.query("SELECT COUNT(*) AS n FROM fundamentals")[0]["n"] == 1
     assert store.query("SELECT COUNT(*) AS n FROM fundamental_versions")[0]["n"] == 1
-    assert store.query(
-        "SELECT is_deleted FROM fundamental_versions"
-    )[0]["is_deleted"] is False
+    assert store.query("SELECT is_deleted FROM fundamental_versions")[0]["is_deleted"] is False
 
 
 @pytest.mark.parametrize("corruption", ["unversioned_current", "live_after_tombstone"])

@@ -127,9 +127,7 @@ def build_factor_price_warmup(
     if only_missing and selection_date is None:
         raise ValueError("only_missing requires an as_of date")
     requested_security_ids = {
-        str(security_id).strip()
-        for security_id in security_ids or ()
-        if str(security_id).strip()
+        str(security_id).strip() for security_id in security_ids or () if str(security_id).strip()
     }
     db = store or get_store()
     root = Path(output_dir)
@@ -167,9 +165,7 @@ def build_factor_price_warmup(
             progress(index, len(candidates), candidate)
         anchor = _as_date(candidate["data_start"], "provider anchor")
         mapping_end = (
-            _as_date(candidate["data_end"], "provider end")
-            if candidate.get("data_end")
-            else None
+            _as_date(candidate["data_end"], "provider end") if candidate.get("data_end") else None
         )
         overlap_end = anchor + timedelta(days=overlap_days)
         if mapping_end is not None:
@@ -262,9 +258,7 @@ def build_factor_price_warmup(
     _write_csv(review_path, REVIEW_FIELDS, review_rows)
     _write_csv(provenance_path, PROVENANCE_FIELDS, provenance_rows)
     accepted_cache_files = sorted(
-        str(row["cache_file"])
-        for row in review_rows
-        if row["review_status"] == "accepted"
+        str(row["cache_file"]) for row in review_rows if row["review_status"] == "accepted"
     )
     manifest_path = root / "factor_price_warmup_manifest.json"
     _write_json(
@@ -538,8 +532,7 @@ def _review_fetched_rows(
     provider_symbol = str(candidate["provider_symbol"]).upper()
     security_id = str(candidate["security_id"])
     normalized = [
-        _normalize_fetched_row(row, security_id, provider, provider_symbol)
-        for row in fetched
+        _normalize_fetched_row(row, security_id, provider, provider_symbol) for row in fetched
     ]
     normalized.sort(key=lambda row: row["date"])
     dates = [row["date"] for row in normalized]
@@ -547,9 +540,7 @@ def _review_fetched_rows(
         raise ValueError("provider returned duplicate dates")
 
     warmup_rows = [
-        row
-        for row in normalized
-        if start <= _as_date(row["date"], "price date") < anchor
+        row for row in normalized if start <= _as_date(row["date"], "price date") < anchor
     ]
     overlap_rows = [
         row for row in normalized if anchor <= _as_date(row["date"], "price date") < overlap_end
@@ -608,12 +599,8 @@ def _review_fetched_rows(
                 "split_ratio": fetched_row["split_ratio"],
                 "actions_complete": fetched_row["actions_complete"],
                 "close_split_adjusted": fetched_row["close_split_adjusted"],
-                "split_normalization_factor": fetched_row[
-                    "split_normalization_factor"
-                ],
-                "split_normalization_through": fetched_row[
-                    "split_normalization_through"
-                ],
+                "split_normalization_factor": fetched_row["split_normalization_factor"],
+                "split_normalization_through": fetched_row["split_normalization_through"],
             }
         )
 
@@ -695,9 +682,7 @@ def _normalize_fetched_row(
     close = _positive_number(row.get("close"), "close")
     dividends = _non_negative_number(row.get("dividends", 0), "dividends")
     split_ratio = _positive_number(row.get("split_ratio", 1), "split ratio")
-    factor = _positive_number(
-        row.get("split_normalization_factor"), "split normalization factor"
-    )
+    factor = _positive_number(row.get("split_normalization_factor"), "split normalization factor")
     if row.get("actions_complete") is not True:
         raise ValueError(f"corporate actions are incomplete on {row_date}")
     if row.get("close_split_adjusted") not in {True, False}:
@@ -738,12 +723,10 @@ def _assert_overlap_match(row_date: str, fetched: dict, stored: dict) -> None:
         if row.get("close_split_adjusted") is not True:
             continue
         through = row.get("split_normalization_through")
-        if through is None or _as_date(
-            through, f"{label} split normalization through"
-        ) < _as_date(row_date, "overlap date"):
-            raise ValueError(
-                f"{label} split-normalization scan does not cover {row_date}"
-            )
+        if through is None or _as_date(through, f"{label} split normalization through") < _as_date(
+            row_date, "overlap date"
+        ):
+            raise ValueError(f"{label} split-normalization scan does not cover {row_date}")
 
 
 def _validate_cached_overlap(

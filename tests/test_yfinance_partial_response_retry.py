@@ -41,9 +41,7 @@ def _frame(closes: list[float | None], *, multiindex: bool = False) -> pd.DataFr
     }
     frame = pd.DataFrame(
         rows,
-        index=pd.to_datetime(
-            [f"2026-08-{4 + offset:02d}" for offset in range(len(closes))]
-        ),
+        index=pd.to_datetime([f"2026-08-{4 + offset:02d}" for offset in range(len(closes))]),
     )
     if multiindex:
         frame.columns = pd.MultiIndex.from_product([frame.columns, ["TEST"]])
@@ -107,9 +105,7 @@ def test_a_partial_response_is_retried_instead_of_accepted(fake_yfinance) -> Non
     """The core regression: a partial first response must not win outright."""
     from aios.ingest.prices import fetch_yfinance
 
-    calls = fake_yfinance(
-        [_frame([100.0, 101.0, None]), _frame([100.0, 101.0, 102.0])]
-    )
+    calls = fake_yfinance([_frame([100.0, 101.0, None]), _frame([100.0, 101.0, 102.0])])
     fetch_yfinance("TEST", start="2026-08-04", end="2026-08-07")
 
     assert len(calls) == 2, "a partial response must trigger exactly one retry here"

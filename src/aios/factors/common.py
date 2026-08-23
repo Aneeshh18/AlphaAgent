@@ -363,6 +363,17 @@ def factor_price_from_row(row: dict | None) -> float | None:
     return None
 
 
+def positive_number(value: object) -> float | None:
+    """Return a finite positive factor input, otherwise withhold it."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if isfinite(number) and number > 0 else None
+
+
 def latest_price(store: Store, ticker: str, as_of: str) -> float | None:
     """Most recent close restored to its contemporaneous split basis."""
     cache = _factor_cache(store)
@@ -397,6 +408,7 @@ def market_cap(
         return None
     if shares_out is None:
         shares_out = metric_value(store, ticker, as_of, "shares_out", use_quarter=False)
+    shares_out = positive_number(shares_out)
     if shares_out is None:
         return None
     return price * shares_out

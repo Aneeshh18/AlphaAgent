@@ -166,9 +166,7 @@ def test_existing_universe_schema_migrates_without_rewriting_rows(tmp_path):
 
     store = Store(db_path, allow_schema_upgrade=True)
     try:
-        columns = {
-            row["column_name"] for row in store.query("DESCRIBE universe_membership")
-        }
+        columns = {row["column_name"] for row in store.query("DESCRIBE universe_membership")}
         assert "security_id" in columns
         row = store.query("SELECT ticker, security_id FROM universe_membership")[0]
         assert row == {"ticker": "A", "security_id": None}
@@ -198,12 +196,13 @@ def test_identity_import_rejects_overlap_and_rolls_back(tmp_path):
             store.upsert_security_identities(assignments)
 
         assert store.query("SELECT COUNT(*) AS n FROM security_master")[0]["n"] == 0
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM security_identity_assignments"
-        )[0]["n"] == 0
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM universe_membership WHERE security_id IS NOT NULL"
-        )[0]["n"] == 0
+        assert store.query("SELECT COUNT(*) AS n FROM security_identity_assignments")[0]["n"] == 0
+        assert (
+            store.query(
+                "SELECT COUNT(*) AS n FROM universe_membership WHERE security_id IS NOT NULL"
+            )[0]["n"]
+            == 0
+        )
     finally:
         store.close()
 

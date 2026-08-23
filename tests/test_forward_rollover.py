@@ -506,10 +506,7 @@ def test_activation_archives_exactly_and_records_no_fill_or_order(
     assert attempt.latest.path == result.verified_receipt
     assert attempt.latest.payload["state"]["paper_fill_recorded"] is False
     assert attempt.latest.payload["state"]["broker_order_sent"] is False
-    assert (
-        attempt.latest.payload["state"]["recovered_after_process_interruption"]
-        is False
-    )
+    assert attempt.latest.payload["state"]["recovered_after_process_interruption"] is False
 
 
 def test_activation_rechecks_readiness_after_backup_before_any_publication(
@@ -573,13 +570,8 @@ def test_activation_final_policy_cas_rolls_back_published_outputs(
     assert account.read_bytes() == account_bytes
     assert trial.read_bytes() == trial_bytes
     assert not (tmp_path / preview.plan["successor"]["proposal_path"]).exists()
-    assert not (
-        tmp_path / preview.plan["predecessor"]["trial_archive_path"]
-    ).exists()
-    attempts = [
-        validate_attempt_directory(path)
-        for path in scan_attempt_directories(tmp_path)
-    ]
+    assert not (tmp_path / preview.plan["predecessor"]["trial_archive_path"]).exists()
+    attempts = [validate_attempt_directory(path) for path in scan_attempt_directories(tmp_path)]
     assert len(attempts) == 1
     assert attempts[0].latest.phase == "recovered_rolled_back"
 
@@ -614,10 +606,7 @@ def test_recovery_rolls_forward_after_process_loss_immediately_after_swap(
     with pytest.raises(SystemExit, match="simulated process loss"):
         _activate(tmp_path, context)
 
-    incomplete = [
-        validate_attempt_directory(path)
-        for path in scan_attempt_directories(tmp_path)
-    ]
+    incomplete = [validate_attempt_directory(path) for path in scan_attempt_directories(tmp_path)]
     assert len(incomplete) == 1
     assert incomplete[0].terminal is False
     assert read_forward_trial(trial).payload["rollover_lineage"]["plan_sha256"] == (
@@ -639,12 +628,7 @@ def test_recovery_rolls_forward_after_process_loss_immediately_after_swap(
     assert recovered[0].terminal_phase == "verified"
     recovered_attempt = validate_attempt_directory(recovered[0].journal_directory)
     assert recovered_attempt.terminal is True
-    assert (
-        recovered_attempt.latest.payload["state"][
-            "recovered_after_process_interruption"
-        ]
-        is True
-    )
+    assert recovered_attempt.latest.payload["state"]["recovered_after_process_interruption"] is True
     assert account.read_bytes() == account_bytes
 
 
@@ -734,9 +718,10 @@ def test_restore_accepts_verified_rollover_and_reconciles_lineage(
 
     restored_trial = target / trial.relative_to(tmp_path)
     assert restored_trial.read_bytes() == result.active_trial.read_bytes()
-    assert read_forward_trial(restored_trial).payload["rollover_lineage"][
-        "attempt_id"
-    ] == result.attempt_id
+    assert (
+        read_forward_trial(restored_trial).payload["rollover_lineage"]["attempt_id"]
+        == result.attempt_id
+    )
     assert not live.exists()
     assert verify_local_backup(restored.safety_backup).path == restored.safety_backup
 
@@ -793,16 +778,13 @@ def test_plan_artifact_is_content_addressed_write_once_and_read_only(tmp_path) -
     account, proposal, trial = _baseline(tmp_path)
     preview = _preview(tmp_path, account, proposal, trial)
     governed_before = {
-        path.relative_to(tmp_path): path.read_bytes()
-        for path in (account, proposal, trial)
+        path.relative_to(tmp_path): path.read_bytes() for path in (account, proposal, trial)
     }
 
     artifact = persist_forward_rollover_plan(tmp_path, preview)
 
     assert artifact == (
-        tmp_path
-        / "data/reports/forward_rollovers/plans"
-        / f"{preview.plan_sha256}.json"
+        tmp_path / "data/reports/forward_rollovers/plans" / f"{preview.plan_sha256}.json"
     )
     envelope = json.loads(artifact.read_text(encoding="utf-8"))
     assert envelope["document_kind"] == ROLLOVER_PLAN_DOCUMENT_KIND
@@ -815,8 +797,7 @@ def test_plan_artifact_is_content_addressed_write_once_and_read_only(tmp_path) -
     assert read_forward_rollover_plan(artifact) == preview.plan
     assert persist_forward_rollover_plan(tmp_path, preview) == artifact
     assert {
-        path.relative_to(tmp_path): path.read_bytes()
-        for path in (account, proposal, trial)
+        path.relative_to(tmp_path): path.read_bytes() for path in (account, proposal, trial)
     } == governed_before
 
 
@@ -835,11 +816,7 @@ def test_plan_artifact_refuses_incomplete_preview_source_drift_and_collision(
         persist_forward_rollover_plan(tmp_path, blocked)
 
     preview = _preview(tmp_path, account, proposal, trial)
-    destination = (
-        tmp_path
-        / "data/reports/forward_rollovers/plans"
-        / f"{preview.plan_sha256}.json"
-    )
+    destination = tmp_path / "data/reports/forward_rollovers/plans" / f"{preview.plan_sha256}.json"
     destination.parent.mkdir(parents=True)
     destination.write_text("{}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="artifact collision"):
@@ -868,11 +845,7 @@ def test_plan_artifact_rejects_symlinked_report_namespace_and_tampering(
     assert list(outside.iterdir()) == []
 
     (reports / "forward_rollovers").unlink()
-    destination = (
-        reports
-        / "forward_rollovers/plans"
-        / f"{preview.plan_sha256}.json"
-    )
+    destination = reports / "forward_rollovers/plans" / f"{preview.plan_sha256}.json"
     destination.parent.mkdir(parents=True)
     hardlink_source = outside / "candidate.json"
     hardlink_source.write_text(preview.canonical_plan_artifact_json() + "\n")
@@ -1296,10 +1269,7 @@ def test_preview_hash_binds_readiness_but_excludes_fresh_preflight_time(tmp_path
     second = _preview(tmp_path, account, proposal, trial, readiness=changed)
 
     assert first.plan_sha256 != second.plan_sha256
-    assert (
-        first.observation["operator_preflight"]["checked_at"]
-        == "2026-07-30T08:00:00Z"
-    )
+    assert first.observation["operator_preflight"]["checked_at"] == "2026-07-30T08:00:00Z"
     assert "operator_preflight_evidence" not in first.plan["successor"]
     assert "operations_evidence_sha256" not in first.plan["successor"]
 

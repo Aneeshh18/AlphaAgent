@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -116,6 +117,46 @@ def _install_issuer_reference(store: Store) -> None:
                 "source": "test",
             }
         ],
+    )
+
+
+def _record_parser_activation(
+    store: Store,
+    *,
+    activation_id: str,
+    source_parser_version: str,
+    target_parser_version: str,
+    activated_at: datetime,
+    issuer_ids: tuple[str, ...] = (ISSUER_ID,),
+) -> None:
+    plan_sha256 = hashlib.sha256(activation_id.encode()).hexdigest()
+    review_sha256 = hashlib.sha256(f"review:{activation_id}".encode()).hexdigest()
+    backup_sha256 = hashlib.sha256(f"backup:{activation_id}".encode()).hexdigest()
+    store.execute(
+        """
+        INSERT INTO companyfacts_v3_activations
+        (activation_id, activation_plan_sha256, review_plan_sha256,
+         activation_run_id, schema_version, as_of, issuer_ids_json,
+         source_parser_version, target_parser_version,
+         activation_payload_json, backup_manifest_sha256, actor,
+         policy_version, counts_json, generation_id,
+         version_sequence_boundary, activated_at, status)
+        VALUES (?, ?, ?, ?, 1, CAST(? AS DATE), ?, ?, ?, '{}', ?, 'test',
+                'test-policy', '{}', ?, 1, ?, 'accepted')
+        """,
+        (
+            activation_id,
+            plan_sha256,
+            review_sha256,
+            f"run-{activation_id}",
+            "2026-01-01",
+            json.dumps(list(issuer_ids)),
+            source_parser_version,
+            target_parser_version,
+            backup_sha256,
+            f"generation-{activation_id}",
+            activated_at,
+        ),
     )
 
 
@@ -269,7 +310,7 @@ def test_companyfacts_v3_rejects_conflicting_entity_shares_in_one_accession() ->
         edgar.parse_sec_companyfacts_response_v3(payload)
 
 
-def test_companyfacts_v3_live_issuer_ingest_is_blocked_before_fetch(
+def test_companyfacts_unactivated_parser_is_blocked_before_fetch(
     monkeypatch,
     tmp_path,
 ) -> None:
@@ -284,7 +325,7 @@ def test_companyfacts_v3_live_issuer_ingest_is_blocked_before_fetch(
 
         with pytest.raises(
             RuntimeError,
-            match="v3 live mutation is unavailable",
+            match="accepted activation receipt",
         ):
             edgar.ingest_issuer(
                 ISSUER_ID,
@@ -294,7 +335,132 @@ def test_companyfacts_v3_live_issuer_ingest_is_blocked_before_fetch(
         assert store.query("SELECT COUNT(*) AS n FROM fundamentals") == [{"n": 0}]
         outcome = store.ingest_history(1)[0]
         assert outcome["status"] == "failed"
-        assert "v3 live mutation is unavailable" in outcome["error"]
+        assert "accepted activation receipt" in outcome["error"]
+    finally:
+        store.close()
+
+
+def test_active_companyfacts_parser_requires_a_continuous_receipt_chain(tmp_path) -> None:
+    store = Store(tmp_path / "data" / "test.duckdb")
+    try:
+        assert (
+            edgar.active_companyfacts_parser_version(store, ISSUER_ID)
+            == edgar.COMPANYFACTS_PARSER_VERSION
+        )
+        _record_parser_activation(
+            store,
+            activation_id="activate-other-v3",
+            source_parser_version=edgar.COMPANYFACTS_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 1, tzinfo=UTC),
+            issuer_ids=("aios:issuer:sec:0000000002",),
+        )
+        assert (
+            edgar.active_companyfacts_parser_version(store, ISSUER_ID)
+            == edgar.COMPANYFACTS_PARSER_VERSION
+        )
+        _record_parser_activation(
+            store,
+            activation_id="activate-v3",
+            source_parser_version=edgar.COMPANYFACTS_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        assert (
+            edgar.active_companyfacts_parser_version(store, ISSUER_ID)
+            == edgar.COMPANYFACTS_NEXT_PARSER_VERSION
+        )
+        _record_parser_activation(
+            store,
+            activation_id="activate-v4",
+            source_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 3, tzinfo=UTC),
+        )
+        assert (
+            edgar.active_companyfacts_parser_version(store, ISSUER_ID)
+            == edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION
+        )
+    finally:
+        store.close()
+
+
+def test_active_companyfacts_parser_rejects_a_skipped_receipt(tmp_path) -> None:
+    store = Store(tmp_path / "data" / "test.duckdb")
+    try:
+        _record_parser_activation(
+            store,
+            activation_id="skip-v3",
+            source_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 3, tzinfo=UTC),
+        )
+        with pytest.raises(ValueError, match="continuous parser chain"):
+            edgar.active_companyfacts_parser_version(store, ISSUER_ID)
+    finally:
+        store.close()
+
+
+def test_ingest_issuer_routes_to_the_receipt_activated_parser(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    store = Store(tmp_path / "data" / "test.duckdb")
+    observed_versions: list[str] = []
+    observed_predecessor_versions: list[str] = []
+    try:
+        _install_issuer_reference(store)
+        _record_parser_activation(
+            store,
+            activation_id="route-v3",
+            source_parser_version=edgar.COMPANYFACTS_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+
+        def fake_extract(*_args, **kwargs):
+            observed_versions.append(kwargs["companyfacts_parser_version"])
+            observed_predecessor_versions.append(kwargs["companyfacts_predecessor_parser_version"])
+            return [], {
+                "name": "Test Corporation",
+                "submissions_row": {
+                    "cik": "0000000001",
+                    "name": "Test Corporation",
+                    "sic": None,
+                    "sic_description": None,
+                    "exchanges": [],
+                },
+                "parser_replacement_evidence": {
+                    "source_parser_version": kwargs["companyfacts_predecessor_parser_version"],
+                    "target_parser_version": kwargs["companyfacts_parser_version"],
+                    "policy_removed_storage_keys": [],
+                },
+            }
+
+        monkeypatch.setattr(edgar, "extract_fundamentals", fake_extract)
+        monkeypatch.setattr(
+            store,
+            "commit_issuer_fundamental_ingest",
+            lambda *_args, **_kwargs: (0, 0),
+        )
+
+        assert edgar.ingest_issuer(ISSUER_ID, store=store) == 0
+        _record_parser_activation(
+            store,
+            activation_id="route-v4",
+            source_parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            target_parser_version=edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+            activated_at=datetime(2026, 1, 3, tzinfo=UTC),
+        )
+        assert edgar.ingest_issuer(ISSUER_ID, store=store) == 0
+        assert observed_versions == [
+            edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+        ]
+        assert observed_predecessor_versions == [
+            edgar.COMPANYFACTS_PARSER_VERSION,
+            edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+        ]
     finally:
         store.close()
 

@@ -26,10 +26,7 @@ def notification_route_matches(
 ) -> bool:
     """Compare a read-only notification-route mapping with local configuration."""
 
-    return (
-        isinstance(route, Mapping)
-        and route.get("config_fingerprint") == config_fingerprint
-    )
+    return isinstance(route, Mapping) and route.get("config_fingerprint") == config_fingerprint
 
 
 @dataclass(frozen=True)
@@ -168,6 +165,13 @@ def _research_status(report: Mapping[str, Any]) -> StatusCard:
     )
 
 
+def _changed_policy_files(forward: Mapping[str, Any]) -> tuple[str, ...]:
+    raw_files = forward.get("changed_policy_files")
+    if not isinstance(raw_files, (list, tuple)):
+        return ()
+    return tuple(value.strip() for value in raw_files if isinstance(value, str) and value.strip())
+
+
 def _paper_status(monitor: Mapping[str, Any] | None) -> StatusCard:
     if not monitor or monitor.get("error"):
         return StatusCard(
@@ -193,10 +197,17 @@ def _paper_status(monitor: Mapping[str, Any] | None) -> StatusCard:
             tone="danger",
         )
     if not forward.get("ready"):
+        changed_policy_files = _changed_policy_files(forward)
+        if len(changed_policy_files) == 1:
+            detail = f"Frozen policy changed: {changed_policy_files[0]}."
+        elif changed_policy_files:
+            detail = f"{len(changed_policy_files)} frozen policy files changed; review required."
+        else:
+            detail = "Forward-policy evidence changed or needs review."
         return StatusCard(
             label="Paper Trial",
             value="Blocked",
-            detail="Forward-policy evidence changed or needs review.",
+            detail=detail,
             tone="danger",
         )
 
@@ -307,10 +318,16 @@ def build_paper_view_model(monitor: Mapping[str, Any] | None) -> PaperViewModel:
             tone="danger",
         )
     elif not forward.get("ready"):
+        changed_policy_files = _changed_policy_files(forward)
+        detail = (
+            f"Changed: {changed_policy_files[0]}."
+            if len(changed_policy_files) == 1
+            else "The frozen policy changed and must be reviewed."
+        )
         forward_stage = StatusCard(
             label="2 · Forward Trial",
             value="Policy Drift",
-            detail="The frozen policy changed and must be reviewed.",
+            detail=detail,
             tone="danger",
         )
     elif proposal_exists and proposal.get("registered_in_forward"):
@@ -618,6 +635,7 @@ def _stress_reference_findings(
                     unit=unit.strip() if isinstance(unit, str) and unit.strip() else None,
                 )
             )
+
     def downside_priority(item: StressReferenceFinding) -> tuple[float, float, str, str]:
         observed = item.observed or 0.0
         limit = item.limit or 0.0
@@ -835,9 +853,7 @@ def _operations_status(operations: Mapping[str, Any] | None) -> StatusCard:
     unresolved = _unresolved_incidents(operations)
     unresolved_cases = _unresolved_anomaly_cases(operations)
     critical = [row for row in unresolved if row.get("severity") == "critical"]
-    critical_cases = [
-        row for row in unresolved_cases if row.get("severity") == "critical"
-    ]
+    critical_cases = [row for row in unresolved_cases if row.get("severity") == "critical"]
     if critical_cases:
         return StatusCard(
             label="Operations",

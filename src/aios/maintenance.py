@@ -74,9 +74,7 @@ def _prepare_lock_parent(root: Path) -> Path:
                 f"maintenance lock directory cannot be a symbolic link: {candidate}"
             )
         if candidate.exists() and not candidate.is_dir():
-            raise MaintenanceLockError(
-                f"maintenance lock parent is not a directory: {candidate}"
-            )
+            raise MaintenanceLockError(f"maintenance lock parent is not a directory: {candidate}")
     data_directory.mkdir(mode=0o700, exist_ok=True)
     if data_directory.is_symlink() or not data_directory.is_dir():
         raise MaintenanceLockError("maintenance data directory became unsafe")
@@ -108,18 +106,13 @@ def _open_lock_file(root: Path) -> tuple[int, Path]:
     try:
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-            raise MaintenanceLockError(
-                "maintenance lock must be one regular, non-hard-linked file"
-            )
+            raise MaintenanceLockError("maintenance lock must be one regular, non-hard-linked file")
         current = path.lstat()
-        if (
-            not stat.S_ISREG(current.st_mode)
-            or (current.st_dev, current.st_ino)
-            != (metadata.st_dev, metadata.st_ino)
+        if not stat.S_ISREG(current.st_mode) or (current.st_dev, current.st_ino) != (
+            metadata.st_dev,
+            metadata.st_ino,
         ):
-            raise MaintenanceLockError(
-                "maintenance lock path changed while it was being opened"
-            )
+            raise MaintenanceLockError("maintenance lock path changed while it was being opened")
         os.fchmod(descriptor, 0o600)
     except Exception:
         os.close(descriptor)
@@ -167,9 +160,7 @@ def project_maintenance_lock(
             fcntl.flock(descriptor, flags)
         except BlockingIOError as exc:
             detail = _holder_detail(descriptor)
-            raise MaintenanceLockBusyError(
-                f"project mutation lease is busy ({detail})"
-            ) from exc
+            raise MaintenanceLockBusyError(f"project mutation lease is busy ({detail})") from exc
 
         acquired_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         lease = MaintenanceLease(

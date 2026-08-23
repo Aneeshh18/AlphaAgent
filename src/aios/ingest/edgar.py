@@ -52,6 +52,10 @@ COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION = "sec-companyfacts-v2-storage-safe-
 COMPANYFACTS_PARSER_VERSION = "sec-companyfacts-v2-storage-safe-v2"
 COMPANYFACTS_NEXT_PARSER_VERSION = "sec-companyfacts-v3"
 COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION = "sec-companyfacts-v4"
+_GOVERNED_COMPANYFACTS_TRANSITIONS = {
+    (COMPANYFACTS_PARSER_VERSION, COMPANYFACTS_NEXT_PARSER_VERSION),
+    (COMPANYFACTS_NEXT_PARSER_VERSION, COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION),
+}
 DEI_ENTITY_SHARES_CONCEPT = "EntityCommonStockSharesOutstanding"
 SUBMISSIONS_CAPTURE_PARSER_VERSION = "sec-submissions-capture-v1"
 SUBMISSIONS_PARSER_VERSION = "sec-submissions-v2"
@@ -63,6 +67,34 @@ COMPANY_TICKERS_PARSER_VERSION = "sec-company-tickers-v2"
 # 0000034088). Keep source anomalies explicit and reviewable rather than
 # silently accepting an empty facts response.
 CIK_OVERRIDES: dict[str, int] = {"XOM": 34088}
+
+
+def _companyfacts_parser_options(parser_version: str) -> dict[str, bool]:
+    options = {
+        COMPANYFACTS_LEGACY_PARSER_VERSION: (False, False, False, False, False),
+        COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION: (False, True, False, False, False),
+        COMPANYFACTS_PARSER_VERSION: (False, True, True, False, False),
+        COMPANYFACTS_NEXT_PARSER_VERSION: (True, True, False, False, False),
+        COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION: (True, True, False, True, True),
+    }
+    try:
+        (
+            taxonomy_aware,
+            storage_safe,
+            preserve_legacy_winner,
+            revenue_policy_v4,
+            prefer_concept_precedence,
+        ) = options[parser_version]
+    except KeyError as exc:
+        raise ValueError(f"unsupported SEC Company Facts parser version: {parser_version}") from exc
+    return {
+        "taxonomy_aware": taxonomy_aware,
+        "storage_safe": storage_safe,
+        "preserve_legacy_winner": preserve_legacy_winner,
+        "revenue_policy_v4": revenue_policy_v4,
+        "prefer_concept_precedence": prefer_concept_precedence,
+    }
+
 
 # Curated metric set we care about for factor computation.
 # Maps our canonical metric name → list of exact XBRL concepts to try in priority order.
@@ -750,9 +782,7 @@ def _merge_concepts(
             )
             if taxonomy_aware:
                 expected_unit = _expected_metric_unit(metric)
-                concept_rows = [
-                    row for row in concept_rows if row.get("unit") == expected_unit
-                ]
+                concept_rows = [row for row in concept_rows if row.get("unit") == expected_unit]
         for r in concept_rows:
             if taxonomy_aware:
                 merged_row = {
@@ -1000,9 +1030,7 @@ def _metric_context_rows(
         annual = fiscal_period == "FY"
         allowed_forms = _ANNUAL_FACT_FORMS if annual else _INTERIM_FACT_FORMS
         authoritative = [
-            row
-            for row in group
-            if str(row.get("form") or "").strip() in allowed_forms
+            row for row in group if str(row.get("form") or "").strip() in allowed_forms
         ]
         rejected += len(group) - len(authoritative)
         if not authoritative:
@@ -1218,9 +1246,7 @@ def _companyfacts_provider_rows(
     rejected_contexts = 0
 
     for metric, legacy_concepts in METRIC_CONCEPTS.items():
-        prefer_metric_concept_precedence = (
-            prefer_concept_precedence and metric == "revenue"
-        )
+        prefer_metric_concept_precedence = prefer_concept_precedence and metric == "revenue"
         concepts = _v4_metric_concepts(metric, cik) if revenue_policy_v4 else legacy_concepts
         if not concepts:
             continue
@@ -1296,9 +1322,7 @@ def _companyfacts_provider_rows(
                 "source": "edgar",
             }
             if taxonomy_aware:
-                provider_row[_SOURCE_FACT_LOCATOR_KEY] = raw_row[
-                    _SOURCE_FACT_LOCATOR_KEY
-                ]
+                provider_row[_SOURCE_FACT_LOCATOR_KEY] = raw_row[_SOURCE_FACT_LOCATOR_KEY]
             if prefer_metric_concept_precedence:
                 provider_row[_CONCEPT_PRIORITY_KEY] = raw_row[_CONCEPT_PRIORITY_KEY]
             rows.append(provider_row)
@@ -1339,40 +1363,7 @@ def replay_sec_companyfacts_response(
         cik = int(decoded["cik"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Company Facts payload has no valid CIK") from exc
-    if parser_version == COMPANYFACTS_LEGACY_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = False
-        preserve_legacy_winner = False
-        revenue_policy_v4 = False
-        prefer_concept_precedence = False
-    elif parser_version == COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = True
-        preserve_legacy_winner = False
-        revenue_policy_v4 = False
-        prefer_concept_precedence = False
-    elif parser_version == COMPANYFACTS_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = True
-        preserve_legacy_winner = True
-        revenue_policy_v4 = False
-        prefer_concept_precedence = False
-    elif parser_version == COMPANYFACTS_NEXT_PARSER_VERSION:
-        taxonomy_aware = True
-        storage_safe = True
-        preserve_legacy_winner = False
-        revenue_policy_v4 = False
-        prefer_concept_precedence = False
-    elif parser_version == COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION:
-        taxonomy_aware = True
-        storage_safe = True
-        preserve_legacy_winner = False
-        revenue_policy_v4 = True
-        prefer_concept_precedence = True
-    else:
-        raise ValueError(
-            f"unsupported SEC Company Facts parser version: {parser_version}"
-        )
+    parser_options = _companyfacts_parser_options(parser_version)
     (
         rows,
         rejected_future_periods,
@@ -1381,11 +1372,7 @@ def replay_sec_companyfacts_response(
     ) = _companyfacts_provider_rows(
         decoded,
         cik,
-        taxonomy_aware=taxonomy_aware,
-        storage_safe=storage_safe,
-        preserve_legacy_winner=preserve_legacy_winner,
-        revenue_policy_v4=revenue_policy_v4,
-        prefer_concept_precedence=prefer_concept_precedence,
+        **parser_options,
     )
     metadata = {
         "parser_version": parser_version,
@@ -1393,13 +1380,11 @@ def replay_sec_companyfacts_response(
         "rows_rejected_context": rejected_contexts,
         "rows_rejected_storage_conflict": rejected_storage_conflicts,
     }
-    if revenue_policy_v4:
+    if parser_options["revenue_policy_v4"]:
         metadata["revenue_policy"] = _v4_revenue_policy_label(cik)
     metadata["rejection_codes"] = _fundamental_rejection_codes(metadata)
     metadata["rows_rejected"] = (
-        rejected_future_periods
-        + rejected_contexts
-        + rejected_storage_conflicts
+        rejected_future_periods + rejected_contexts + rejected_storage_conflicts
     )
     return rows, metadata
 
@@ -1476,15 +1461,11 @@ def _fundamental_rejection_summary(metadata: dict[str, Any]) -> tuple[int, str |
     storage_conflicts = int(metadata.get("rows_rejected_storage_conflict") or 0)
     details: list[str] = []
     if future_periods:
-        details.append(
-            f"rejected {future_periods} row(s) with period_end after filing date"
-        )
+        details.append(f"rejected {future_periods} row(s) with period_end after filing date")
     if contexts:
         details.append(f"withheld {contexts} unsupported SEC fact context row(s)")
     if storage_conflicts:
-        details.append(
-            f"withheld {storage_conflicts} ambiguous database storage key(s)"
-        )
+        details.append(f"withheld {storage_conflicts} ambiguous database storage key(s)")
     return future_periods + contexts + storage_conflicts, "; ".join(details) or None
 
 
@@ -1515,6 +1496,7 @@ def extract_fundamentals(
     ingest_run_id: str | None = None,
     snapshot_project_root: Path | None = None,
     companyfacts_parser_version: str = COMPANYFACTS_PARSER_VERSION,
+    companyfacts_predecessor_parser_version: str | None = None,
 ) -> tuple[list[dict], dict[str, Any]]:
     """Full extract: return a list of fundamental row dicts (PIT-tagged).
 
@@ -1545,26 +1527,16 @@ def extract_fundamentals(
         ),
         cik,
     )
-    if companyfacts_parser_version == COMPANYFACTS_LEGACY_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = False
-        preserve_legacy_winner = False
-    elif companyfacts_parser_version == COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = True
-        preserve_legacy_winner = False
-    elif companyfacts_parser_version == COMPANYFACTS_PARSER_VERSION:
-        taxonomy_aware = False
-        storage_safe = True
-        preserve_legacy_winner = True
-    elif companyfacts_parser_version == COMPANYFACTS_NEXT_PARSER_VERSION:
-        taxonomy_aware = True
-        storage_safe = True
-        preserve_legacy_winner = False
-    else:
-        raise ValueError(
-            f"unsupported SEC Company Facts parser version: {companyfacts_parser_version}"
+    parser_options = _companyfacts_parser_options(companyfacts_parser_version)
+    if (
+        companyfacts_predecessor_parser_version is not None
+        and (
+            companyfacts_predecessor_parser_version,
+            companyfacts_parser_version,
         )
+        not in _GOVERNED_COMPANYFACTS_TRANSITIONS
+    ):
+        raise ValueError("Company Facts predecessor is not an authorized parser transition")
     (
         provider_rows,
         rejected_future_periods,
@@ -1573,9 +1545,7 @@ def extract_fundamentals(
     ) = _companyfacts_provider_rows(
         facts,
         cik,
-        taxonomy_aware=taxonomy_aware,
-        storage_safe=storage_safe,
-        preserve_legacy_winner=preserve_legacy_winner,
+        **parser_options,
     )
     companyfacts_snapshot_id: str | None = None
     companyfacts_rowset_sha256: str | None = None
@@ -1593,9 +1563,7 @@ def extract_fundamentals(
             parser_version=companyfacts_parser_version,
             parsed_rows=provider_rows,
             rows_rejected=(
-                rejected_future_periods
-                + rejected_contexts
-                + rejected_storage_conflicts
+                rejected_future_periods + rejected_contexts + rejected_storage_conflicts
             ),
             rejection_codes=_fundamental_rejection_codes(
                 {
@@ -1668,6 +1636,38 @@ def extract_fundamentals(
     meta["rows_rejected_context"] = rejected_contexts
     meta["rows_rejected_storage_conflict"] = rejected_storage_conflicts
     meta["submissions_row"] = submissions_meta
+    if companyfacts_predecessor_parser_version is not None:
+        predecessor_rows, *_ = _companyfacts_provider_rows(
+            facts,
+            cik,
+            **_companyfacts_parser_options(companyfacts_predecessor_parser_version),
+        )
+        active_keys = {
+            (str(row["period_end"]), str(row["as_of_date"]), str(row["metric"]))
+            for row in provider_rows
+        }
+        removed_keys = sorted(
+            {
+                (str(row["period_end"]), str(row["as_of_date"]), str(row["metric"]))
+                for row in predecessor_rows
+            }
+            - active_keys
+        )
+        meta["parser_replacement_evidence"] = {
+            "source_parser_version": companyfacts_predecessor_parser_version,
+            "target_parser_version": companyfacts_parser_version,
+            "policy_removed_storage_keys": [
+                {
+                    "ticker": ticker,
+                    "period_end": period_end,
+                    "as_of_date": as_of_date,
+                    "metric": metric,
+                }
+                for period_end, as_of_date, metric in removed_keys
+            ],
+        }
+    if parser_options["revenue_policy_v4"]:
+        meta["revenue_policy"] = _v4_revenue_policy_label(cik)
     if rejected_future_periods:
         log.warning(
             "edgar.future_period_rows_rejected",
@@ -1690,12 +1690,99 @@ def extract_fundamentals(
     return rows, meta
 
 
+def companyfacts_parser_activation_chain(
+    store: Store,
+    issuer_id: str,
+) -> tuple[dict[str, str], ...]:
+    """Return the continuous accepted parser receipt chain for one issuer."""
+
+    normalized_issuer_id = str(issuer_id).strip()
+    if not normalized_issuer_id:
+        raise ValueError("Company Facts parser resolution requires an issuer ID")
+    active_parser = COMPANYFACTS_PARSER_VERSION
+    chain: list[dict[str, str]] = []
+    receipts = store.query(
+        """
+        SELECT activation_id, issuer_ids_json, source_parser_version,
+               target_parser_version
+        FROM companyfacts_v3_activations
+        WHERE status = 'accepted'
+        ORDER BY activated_at, created_at, activation_id
+        """
+    )
+    for receipt in receipts:
+        activation_id = str(receipt.get("activation_id") or "").strip()
+        try:
+            issuer_ids = json.loads(str(receipt.get("issuer_ids_json") or ""))
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Company Facts activation {activation_id or '<unknown>'} has invalid issuer IDs"
+            ) from exc
+        if (
+            not isinstance(issuer_ids, list)
+            or any(
+                not isinstance(value, str) or not value.strip() or value != value.strip()
+                for value in issuer_ids
+            )
+            or len(issuer_ids) != len(set(issuer_ids))
+        ):
+            raise ValueError(
+                f"Company Facts activation {activation_id or '<unknown>'} has invalid issuer IDs"
+            )
+        if normalized_issuer_id not in issuer_ids:
+            continue
+        transition = (
+            str(receipt.get("source_parser_version") or "").strip(),
+            str(receipt.get("target_parser_version") or "").strip(),
+        )
+        if transition not in _GOVERNED_COMPANYFACTS_TRANSITIONS:
+            raise ValueError(
+                f"Company Facts activation {activation_id or '<unknown>'} has an unsupported "
+                "parser transition"
+            )
+        if transition[0] != active_parser:
+            raise ValueError(
+                f"Company Facts activations for {normalized_issuer_id} do not form a "
+                "continuous parser chain"
+            )
+        chain.append(
+            {
+                "activation_id": activation_id,
+                "source_parser_version": transition[0],
+                "target_parser_version": transition[1],
+            }
+        )
+        active_parser = transition[1]
+    return tuple(chain)
+
+
+def active_companyfacts_parser_transition(
+    store: Store,
+    issuer_id: str,
+) -> dict[str, str] | None:
+    """Return the receipt that authorized the issuer's current parser."""
+
+    chain = companyfacts_parser_activation_chain(store, issuer_id)
+    return dict(chain[-1]) if chain else None
+
+
+def active_companyfacts_parser_version(store: Store, issuer_id: str) -> str:
+    """Resolve the parser authorized by accepted activation receipts."""
+
+    transition = active_companyfacts_parser_transition(store, issuer_id)
+    return (
+        transition["target_parser_version"]
+        if transition is not None
+        else COMPANYFACTS_PARSER_VERSION
+    )
+
+
 def ingest_issuer(
     issuer_id: str,
     *,
     store: Store | None = None,
     facts_payload: dict[str, Any] | None = None,
-    companyfacts_parser_version: str = COMPANYFACTS_PARSER_VERSION,
+    companyfacts_parser_version: str | None = None,
 ) -> int:
     """Fetch SEC facts by reviewed issuer/CIK identity, not a current ticker map."""
     from aios.storage.store import get_store
@@ -1712,19 +1799,23 @@ def ingest_issuer(
                 "Unlineaged Company Facts payload ingestion is unavailable; "
                 "capture and verify immutable source evidence before issuer commit."
             )
-        if companyfacts_parser_version == COMPANYFACTS_NEXT_PARSER_VERSION:
+        active_transition = active_companyfacts_parser_transition(db, issuer_id)
+        active_parser_version = (
+            active_transition["target_parser_version"]
+            if active_transition is not None
+            else COMPANYFACTS_PARSER_VERSION
+        )
+        requested_parser_version = (
+            active_parser_version
+            if companyfacts_parser_version is None
+            else str(companyfacts_parser_version).strip()
+        )
+        if requested_parser_version != active_parser_version:
             raise RuntimeError(
-                "SEC Company Facts v3 live mutation is unavailable in this build; "
-                "use the read-only governed replay planner."
+                "requested SEC Company Facts parser is not active for this issuer; "
+                "an accepted activation receipt is required"
             )
-        if companyfacts_parser_version not in {
-            COMPANYFACTS_LEGACY_PARSER_VERSION,
-            COMPANYFACTS_PARSER_VERSION,
-        }:
-            raise ValueError(
-                "unsupported SEC Company Facts parser version: "
-                f"{companyfacts_parser_version}"
-            )
+        companyfacts_parser_version = active_parser_version
         reference = db.issuer_reference(issuer_id)
         if reference is None:
             raise ValueError(f"No reviewed SEC CIK for issuer {issuer_id!r}.")
@@ -1747,15 +1838,28 @@ def ingest_issuer(
         }
         if companyfacts_parser_version != COMPANYFACTS_PARSER_VERSION:
             extract_kwargs["companyfacts_parser_version"] = companyfacts_parser_version
+        if active_transition is not None:
+            extract_kwargs["companyfacts_predecessor_parser_version"] = active_transition[
+                "source_parser_version"
+            ]
         if facts_payload is not None:
             extract_kwargs["facts_payload"] = facts_payload
         rows, meta = extract_fundamentals(ticker, cik, **extract_kwargs)
+        parser_replacement_evidence = None
+        if active_transition is not None:
+            extracted_replacement_evidence = meta.get("parser_replacement_evidence")
+            if not isinstance(extracted_replacement_evidence, dict):
+                raise RuntimeError(
+                    "active Company Facts parser extract omitted predecessor replacement evidence"
+                )
+            parser_replacement_evidence = {
+                **extracted_replacement_evidence,
+                "activation_id": active_transition["activation_id"],
+            }
         rejected, rejection_error = _fundamental_rejection_summary(meta)
         rejection_codes = _fundamental_rejection_codes(meta)
         accepted_status = "success" if rows and not rejected else "warning"
-        accepted_error = rejection_error or (
-            None if rows else "SEC returned no fundamental rows"
-        )
+        accepted_error = rejection_error or (None if rows else "SEC returned no fundamental rows")
         inserted, stale_relation_rows_removed = db.commit_issuer_fundamental_ingest(
             rows,
             issuer_id=issuer_id,
@@ -1780,6 +1884,7 @@ def ingest_issuer(
             status=accepted_status,
             error=accepted_error,
             rejection_codes=rejection_codes,
+            parser_replacement_evidence=parser_replacement_evidence,
         )
     except Exception as exc:
         try:

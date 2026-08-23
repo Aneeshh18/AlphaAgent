@@ -272,16 +272,17 @@ def test_v4_fresh_capture_is_explicit_and_replayable(monkeypatch, tmp_path) -> N
             project_root=tmp_path,
         )
 
-        snapshot = store.query(
-            "SELECT parser_version FROM raw_snapshots"
-        )[0]
+        snapshot = store.query("SELECT parser_version FROM raw_snapshots")[0]
         assert snapshot["parser_version"] == YFINANCE_CORPORATE_ACTION_PARSER_VERSION
         assert rows[0]["provider_price_continuity_factor"] == 0.9535
         assert rows[0]["split_ratio"] == 1.0
         assert rows[0]["actions_complete"] is False
-        assert verify_raw_snapshots(
-            store=store,
-            project_root=tmp_path,
-        ).replayed_snapshots == 1
+        assert (
+            verify_raw_snapshots(
+                store=store,
+                project_root=tmp_path,
+            ).replayed_snapshots
+            == 1
+        )
     finally:
         store.close()

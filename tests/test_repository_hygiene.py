@@ -13,9 +13,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT_PATH = (
-    Path(__file__).parents[1] / "scripts" / "verify_repository_hygiene.py"
-)
+SCRIPT_PATH = Path(__file__).parents[1] / "scripts" / "verify_repository_hygiene.py"
 SPEC = importlib.util.spec_from_file_location(
     "verify_repository_hygiene",
     SCRIPT_PATH,
@@ -146,13 +144,17 @@ def test_git_index_rejects_gitlink_mode(tmp_path: Path) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repository, check=True)
-    object_id = subprocess.run(
-        ["git", "hash-object", "-w", "--stdin"],
-        cwd=repository,
-        input=b"",
-        check=True,
-        capture_output=True,
-    ).stdout.decode("ascii").strip()
+    object_id = (
+        subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repository,
+            input=b"",
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode("ascii")
+        .strip()
+    )
     subprocess.run(
         [
             "git",
@@ -176,17 +178,18 @@ def test_git_index_rejects_unmerged_duplicate_stages(tmp_path: Path) -> None:
     repository = tmp_path / "repository"
     repository.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repository, check=True)
-    object_id = subprocess.run(
-        ["git", "hash-object", "-w", "--stdin"],
-        cwd=repository,
-        input=b"",
-        check=True,
-        capture_output=True,
-    ).stdout.decode("ascii").strip()
-    index_entries = "".join(
-        f"100644 {object_id} {stage}\tconflict.txt\n"
-        for stage in (1, 2, 3)
+    object_id = (
+        subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"],
+            cwd=repository,
+            input=b"",
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode("ascii")
+        .strip()
     )
+    index_entries = "".join(f"100644 {object_id} {stage}\tconflict.txt\n" for stage in (1, 2, 3))
     subprocess.run(
         ["git", "update-index", "--index-info"],
         cwd=repository,
@@ -341,9 +344,7 @@ def test_cli_json_is_deterministic_and_contains_only_path_metadata(
 
 def test_gitignore_and_hatch_exclusions_cover_release_boundary_paths() -> None:
     project = Path(__file__).resolve().parents[1]
-    ignored = set(
-        (project / ".gitignore").read_text(encoding="utf-8").splitlines()
-    )
+    ignored = set((project / ".gitignore").read_text(encoding="utf-8").splitlines())
     assert {
         ".zcode/",
         ".env",
@@ -391,14 +392,11 @@ def test_gitignore_and_hatch_exclusions_cover_release_boundary_paths() -> None:
 
 def test_ci_gate_uses_a_commit_pinned_checkout_and_path_metadata_only() -> None:
     project = Path(__file__).resolve().parents[1]
-    workflow = (
-        project / ".github" / "workflows" / "repository-secret-hygiene.yml"
-    ).read_text(encoding="utf-8")
-
-    assert (
-        "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
-        in workflow
+    workflow = (project / ".github" / "workflows" / "repository-secret-hygiene.yml").read_text(
+        encoding="utf-8"
     )
+
+    assert "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683" in workflow
     assert "persist-credentials: false" in workflow
     assert "python3 scripts/verify_repository_hygiene.py --git-index" in workflow
     assert "${{" not in workflow

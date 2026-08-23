@@ -73,9 +73,7 @@ def refresh_us_current(
     minimum_members: int = 450,
     maximum_members: int = 550,
     maximum_membership_age_days: int = 7,
-    consecutive_transport_failure_limit: int = (
-        DEFAULT_CONSECUTIVE_TRANSPORT_FAILURE_LIMIT
-    ),
+    consecutive_transport_failure_limit: int = (DEFAULT_CONSECUTIVE_TRANSPORT_FAILURE_LIMIT),
     store: Store | None = None,
     macro_ingester: Callable[[], int] | None = None,
     issuer_ingester: Callable[[str], int] | None = None,
@@ -193,9 +191,7 @@ def refresh_us_current(
                         membership_date,
                     )
                 except Exception as exc:
-                    failures.append(
-                        RefreshFailure("issuer_identity", security_id, str(exc))
-                    )
+                    failures.append(RefreshFailure("issuer_identity", security_id, str(exc)))
                     continue
                 if reviewed_later:
                     warnings.append(
@@ -245,14 +241,9 @@ def refresh_us_current(
             except Exception as exc:
                 failures.append(RefreshFailure("fundamentals", issuer_id, str(exc)))
                 consecutive_transport_failures = (
-                    consecutive_transport_failures + 1
-                    if isinstance(exc, httpx.RequestError)
-                    else 0
+                    consecutive_transport_failures + 1 if isinstance(exc, httpx.RequestError) else 0
                 )
-                if (
-                    consecutive_transport_failures
-                    >= consecutive_transport_failure_limit
-                ):
+                if consecutive_transport_failures >= consecutive_transport_failure_limit:
                     remaining = len(issuer_ids) - index
                     if remaining:
                         failures.append(
@@ -303,14 +294,9 @@ def refresh_us_current(
             except Exception as exc:
                 failures.append(RefreshFailure("prices", security_id, str(exc)))
                 consecutive_transport_failures = (
-                    consecutive_transport_failures + 1
-                    if isinstance(exc, httpx.RequestError)
-                    else 0
+                    consecutive_transport_failures + 1 if isinstance(exc, httpx.RequestError) else 0
                 )
-                if (
-                    consecutive_transport_failures
-                    >= consecutive_transport_failure_limit
-                ):
+                if consecutive_transport_failures >= consecutive_transport_failure_limit:
                     remaining = len(price_candidates) - index
                     if remaining:
                         failures.append(
@@ -333,9 +319,7 @@ def refresh_us_current(
                 f"benchmark {benchmark_ticker.upper()}",
             )
         except Exception as exc:
-            failures.append(
-                RefreshFailure("benchmark", benchmark_ticker.upper(), str(exc))
-            )
+            failures.append(RefreshFailure("benchmark", benchmark_ticker.upper(), str(exc)))
 
     return USRefreshResult(
         as_of=current_date.isoformat(),

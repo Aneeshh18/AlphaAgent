@@ -94,7 +94,7 @@ def compute_value_raw(
     if snap.price is None:
         missing.append("price")
     else:
-        shares = fc.metric_value(store, ticker, as_of, "shares_out", False)
+        shares = fc.positive_number(fc.metric_value(store, ticker, as_of, "shares_out", False))
         if shares is None:
             missing.append("shares_out")
         else:

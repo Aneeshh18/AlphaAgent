@@ -163,9 +163,7 @@ def test_systemd_failure_capture_is_bounded_and_proofless_recovery_is_retained(
             "",
         )
 
-    incident = record_systemd_failure(
-        "aios-us-current.service", store=store, runner=runner
-    )
+    incident = record_systemd_failure("aios-us-current.service", store=store, runner=runner)
     recovered = record_systemd_recovery("aios-us-current.service", store=store)
 
     assert incident.severity == "critical"
@@ -216,10 +214,9 @@ def test_incident_read_only_store_preserves_exact_database_bytes(tmp_path) -> No
     for _ in range(3):
         assert read_only.get(incident.incident_id) == incident
         assert read_only.list(unresolved_only=True) == [incident]
-        assert [
-            event["event_type"]
-            for event in read_only.events(incident.incident_id)
-        ] == ["opened"]
+        assert [event["event_type"] for event in read_only.events(incident.incident_id)] == [
+            "opened"
+        ]
         assert read_only.incident_summary()["unresolved"] == 1
     assert path.read_bytes() == before
     assert {
@@ -237,8 +234,7 @@ def test_incident_read_only_store_refuses_uncheckpointed_wal(tmp_path) -> None:
     try:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute(
-            "UPDATE incidents SET body = body || ' [test]' "
-            "WHERE code = 'refresh_partial'"
+            "UPDATE incidents SET body = body || ' [test]' WHERE code = 'refresh_partial'"
         )
         connection.commit()
         assert path.with_name(f"{path.name}-wal").stat().st_size > 0
@@ -263,8 +259,7 @@ def test_existing_read_only_store_refuses_writer_wal_started_between_reads(
     try:
         writer.execute("PRAGMA journal_mode = WAL")
         writer.execute(
-            "UPDATE incidents SET body = body || ' [concurrent]' "
-            "WHERE incident_id = ?",
+            "UPDATE incidents SET body = body || ' [concurrent]' WHERE incident_id = ?",
             (incident.incident_id,),
         )
         writer.commit()
@@ -295,8 +290,7 @@ def test_read_only_query_refuses_main_file_change_after_immutable_read(
         if calls == 2:
             with sqlite3.connect(path) as writer:
                 writer.execute(
-                    "UPDATE incidents SET body = body || ' [concurrent]' "
-                    "WHERE incident_id = ?",
+                    "UPDATE incidents SET body = body || ' [concurrent]' WHERE incident_id = ?",
                     (incident.incident_id,),
                 )
         return real_identity(candidate)

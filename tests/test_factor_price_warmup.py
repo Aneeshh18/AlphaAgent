@@ -173,9 +173,7 @@ def test_factor_price_warmup_store_merges_without_backdating_ticker(tmp_path):
             ],
         )
 
-        history = store.pit_factor_price_history(
-            "NEW", "2023-08-02", observations=3
-        )
+        history = store.pit_factor_price_history("NEW", "2023-08-02", observations=3)
         batch_history = store.pit_factor_price_histories_batch(
             ["NEW"],
             "2023-08-02",
@@ -192,9 +190,7 @@ def test_factor_price_warmup_store_merges_without_backdating_ticker(tmp_path):
         assert batch_history == history
         assert store.query("SELECT * FROM factor_prices")[0].get("ticker") is None
         assert all(
-            row["status"] == "ok"
-            for name, row in report.items()
-            if name.startswith("factor_price")
+            row["status"] == "ok" for name, row in report.items() if name.startswith("factor_price")
         )
     finally:
         store.close()
@@ -416,9 +412,7 @@ def test_warmup_cache_rechecks_current_economic_overlap(tmp_path):
         assert first["accepted"] == 1
         assert second["accepted"] == 0
         assert second["rejected"] == 1
-        assert "reviewed overlap mismatch for close" in second["review_rows"][0][
-            "reason"
-        ]
+        assert "reviewed overlap mismatch for close" in second["review_rows"][0]["reason"]
         assert calls == 1
     finally:
         store.close()
@@ -494,9 +488,7 @@ def test_warmup_rejections_are_reviewed_without_repeating_provider_fetch(tmp_pat
         count = mark_factor_price_warmup_rejections_reviewed(
             batch_dir, reviewed_on=date(2024, 2, 1)
         )
-        manifest = json.loads(
-            (batch_dir / "factor_price_warmup_manifest.json").read_text()
-        )
+        manifest = json.loads((batch_dir / "factor_price_warmup_manifest.json").read_text())
 
         assert result["rejected"] == 1
         assert count == 1

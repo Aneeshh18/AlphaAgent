@@ -136,6 +136,7 @@ def coverage_value(observed: object) -> tuple[int, int, float] | None:
         return None
     return covered, total, covered / total * 100
 
+
 _MODEL_KEYS = {
     MODEL_QV_LABEL: "qv",
     MODEL_QVML_LABEL: "qvml",

@@ -151,9 +151,7 @@ def _optional_isin(value: Any) -> str | None:
     text = str(value).strip().upper()
     if not _ISIN_RE.match(text):
         raise ValueError(f"isin must match ISO 6166 shape: {value!r}")
-    digits = "".join(
-        str(int(char, 36)) if char.isalpha() else char for char in text[:-1]
-    )
+    digits = "".join(str(int(char, 36)) if char.isalpha() else char for char in text[:-1])
     total = 0
     for index, char in enumerate(reversed(digits)):
         digit = int(char)
@@ -269,9 +267,7 @@ def register_security_listing(
     if not store.query(
         "SELECT 1 FROM security_master WHERE security_id = ?", (normalized_security,)
     ):
-        raise ValueError(
-            f"listing references an unregistered security: {security_id!r}"
-        )
+        raise ValueError(f"listing references an unregistered security: {security_id!r}")
 
     start = _as_date(listed_start)
     end = _as_date(listed_end) if listed_end else None

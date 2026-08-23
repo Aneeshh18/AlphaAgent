@@ -468,9 +468,7 @@ def _legacy_resolve(
 ) -> None:
     timestamp = at.isoformat(timespec="seconds").replace("+00:00", "Z")
     with sqlite3.connect(store.path) as connection:
-        connection.execute(
-            "DROP TRIGGER incident_events_resolution_proof_required"
-        )
+        connection.execute("DROP TRIGGER incident_events_resolution_proof_required")
         connection.execute(
             """
             UPDATE incidents
@@ -676,17 +674,24 @@ def test_later_attestation_upgrades_legacy_resolution_without_projection_rewrite
     assert attested is not None
     assert attested.resolution_proof_status == "producer_verified_recovery"
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute(
-            "SELECT * FROM incidents WHERE incident_id = ?",
-            (opened.incident_id,),
-        ).fetchone() == row_before
-        assert connection.execute(
-            "SELECT COUNT(*) FROM notification_outbox"
-        ).fetchone()[0] == notifications_before
-        assert connection.execute(
-            "SELECT COUNT(*) FROM incident_events WHERE incident_id = ?",
-            (opened.incident_id,),
-        ).fetchone()[0] == events_before + 1
+        assert (
+            connection.execute(
+                "SELECT * FROM incidents WHERE incident_id = ?",
+                (opened.incident_id,),
+            ).fetchone()
+            == row_before
+        )
+        assert (
+            connection.execute("SELECT COUNT(*) FROM notification_outbox").fetchone()[0]
+            == notifications_before
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM incident_events WHERE incident_id = ?",
+                (opened.incident_id,),
+            ).fetchone()[0]
+            == events_before + 1
+        )
     assert store.events(opened.incident_id)[0]["transitioned_state"] is False
 
     with sqlite3.connect(store.path) as connection:
@@ -704,8 +709,8 @@ def test_later_attestation_upgrades_legacy_resolution_without_projection_rewrite
         payload = json.loads(event[1])
         proof = payload["_aios_incident_recovery_proof_v1"]
         proof["observed_at"] = (
-            BASE_TIME + timedelta(minutes=1)
-        ).isoformat(timespec="seconds").replace("+00:00", "Z")
+            (BASE_TIME + timedelta(minutes=1)).isoformat(timespec="seconds").replace("+00:00", "Z")
+        )
         proof.pop("proof_sha256")
         canonical = json.dumps(
             proof,
@@ -776,17 +781,24 @@ def test_manual_attestation_upgrades_only_legacy_resolution_without_side_effects
     assert attested.operationally_blocking is False
     assert attested.occurrence_count == legacy.occurrence_count
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute(
-            "SELECT * FROM incidents WHERE incident_id = ?",
-            (opened.incident_id,),
-        ).fetchone() == projection_before
-        assert connection.execute(
-            "SELECT COUNT(*) FROM notification_outbox"
-        ).fetchone()[0] == notifications_before
-        assert connection.execute(
-            "SELECT COUNT(*) FROM incident_events WHERE incident_id = ?",
-            (opened.incident_id,),
-        ).fetchone()[0] == events_before + 1
+        assert (
+            connection.execute(
+                "SELECT * FROM incidents WHERE incident_id = ?",
+                (opened.incident_id,),
+            ).fetchone()
+            == projection_before
+        )
+        assert (
+            connection.execute("SELECT COUNT(*) FROM notification_outbox").fetchone()[0]
+            == notifications_before
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM incident_events WHERE incident_id = ?",
+                (opened.incident_id,),
+            ).fetchone()[0]
+            == events_before + 1
+        )
     event = store.events(opened.incident_id)[0]
     assert event["event_type"] == "resolved"
     assert event["actor"] == "ops@example.test"
@@ -839,9 +851,9 @@ def test_manual_attestation_refuses_invalid_resolution_for_forensics(
 ) -> None:
     store = AlertStore(tmp_path / "invalid.sqlite3")
     opened = store.emit(_alert(), now=BASE_TIME)
-    resolved_at = (BASE_TIME + timedelta(minutes=1)).isoformat(
-        timespec="seconds"
-    ).replace("+00:00", "Z")
+    resolved_at = (
+        (BASE_TIME + timedelta(minutes=1)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    )
     with sqlite3.connect(store.path) as connection:
         connection.execute(
             """
@@ -1046,9 +1058,7 @@ def test_reopen_invalidates_prior_proof_and_tampering_is_blocking(tmp_path) -> N
         ).fetchone()
         payload = json.loads(row[1])
         proof = payload["_aios_incident_recovery_proof_v1"]
-        proof["observation"]["timers"][TIMER_NAMES[0]][
-            "runtime_verified"
-        ] = False
+        proof["observation"]["timers"][TIMER_NAMES[0]]["runtime_verified"] = False
         connection.execute(
             "UPDATE incident_events SET payload_json = ? WHERE event_id = ?",
             (json.dumps(payload, sort_keys=True), row[0]),
@@ -1105,13 +1115,12 @@ def test_resolution_insert_guard_summary_and_read_only_reads(tmp_path) -> None:
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     before = path.read_bytes()
     read_only = AlertStore(path, read_only=True)
-    assert read_only.get(warning.incident_id).resolution_proof_status == (
-        "legacy_unproven"
-    )
+    assert read_only.get(warning.incident_id).resolution_proof_status == ("legacy_unproven")
     assert len(read_only.list(blocking_only=True)) == 2
     assert read_only.incident_summary() == summary
     assert read_only.events(warning.incident_id)
     assert path.read_bytes() == before
+
 
 def test_producer_recovery_requires_exact_dataclass(tmp_path) -> None:
     store = AlertStore(tmp_path / "alerts.sqlite3")
@@ -1142,9 +1151,7 @@ def test_read_only_store_rejects_v7_without_resolution_insert_guard(
     path = tmp_path / "alerts.sqlite3"
     AlertStore(path)
     with sqlite3.connect(path) as connection:
-        connection.execute(
-            "DROP TRIGGER incident_events_resolution_proof_required"
-        )
+        connection.execute("DROP TRIGGER incident_events_resolution_proof_required")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     before = path.read_bytes()
 

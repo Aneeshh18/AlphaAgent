@@ -125,8 +125,7 @@ def test_local_state_upgrade_backs_up_rehearses_and_preserves_old_rows(tmp_path)
         (result.journal_directory / "00-prepared.json").read_text(encoding="utf-8")
     )
     assert (
-        prepared["payload"]["state"]["backup"]["manifest_sha256"]
-        == result.backup.manifest_sha256
+        prepared["payload"]["state"]["backup"]["manifest_sha256"] == result.backup.manifest_sha256
     )
     phase_files = sorted(result.journal_directory.glob("*.json"))
     assert [path.name for path in phase_files] == [
@@ -159,9 +158,7 @@ def test_030_pre_upgrade_backup_of_020_database_restores_and_drills(tmp_path) ->
         now=datetime(2026, 8, 4, 12, 0, tzinfo=UTC),
     )
 
-    manifest = json.loads(
-        (result.backup.path / "manifest.json").read_text(encoding="utf-8")
-    )
+    manifest = json.loads((result.backup.path / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["application_version"] == "0.3.0"
     assert manifest["database_compatibility_version"] == "0.2.0"
     drill = drill_local_backup(
@@ -316,9 +313,7 @@ def test_checksum_journal_recovers_every_post_mutation_publication_failure(
             confirm=True,
         )
 
-    journals = list(
-        (tmp_path / "data/reports/local_state_upgrades/attempts").glob("*/*")
-    )
+    journals = list((tmp_path / "data/reports/local_state_upgrades/attempts").glob("*/*"))
     assert len(journals) == 1
     journal = journals[0]
     assert (journal / "00-prepared.json").is_file()

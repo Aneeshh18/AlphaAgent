@@ -57,16 +57,14 @@ def test_rendered_scheduler_uses_supported_commands_and_no_dashboard_service(tmp
         assert "/usr/bin/flock" in units[service]
         assert "--exclusive --wait 1800" in units[service]
         assert "data/operations/scheduler.lock" in units[service]
-    assert (
-        "Tue..Sat *-*-* 02:00:00 America/New_York"
-        in units["aios-us-daily.timer"]
-    )
+    assert "Tue..Sat *-*-* 02:00:00 America/New_York" in units["aios-us-daily.timer"]
     assert "OnStartupSec=3min" in units["aios-us-daily.timer"]
     assert "refresh-us-current --no-prices --no-macro" in units["aios-us-filings.service"]
     assert "ExecStartPost=" in units["aios-us-daily.service"]
     assert " autopilot\n" in units["aios-us-daily.service"]
     assert "--confirm-simulated" not in units["aios-us-daily.service"]
-    assert " health\n" in units["aios-us-daily.service"]
+    assert " health --research-only\n" in units["aios-us-daily.service"]
+    assert " health --research-only\n" in units["aios-us-filings.service"]
     assert "OnFailure=aios-alert@%n.service" in units["aios-us-daily.service"]
     assert "alert-service-recovered --unit %n" in units["aios-us-daily.service"]
     assert "alert-service-failure --unit %i" in units[ALERT_SERVICE_NAME]
@@ -221,10 +219,7 @@ def test_scheduler_status_does_not_report_unrun_systemd_defaults_as_passed() -> 
         if "is-enabled" in command or "is-active" in command:
             return CompletedProcess(command, 0, "active\n", "")
         if "show" in command and command[3].endswith(".timer"):
-            output = (
-                "LastTriggerUSec=\n"
-                "NextElapseUSecRealtime=Wed 2026-07-22 07:30:00 IST\n"
-            )
+            output = "LastTriggerUSec=\nNextElapseUSecRealtime=Wed 2026-07-22 07:30:00 IST\n"
         elif "show" in command:
             output = (
                 "Result=success\n"
@@ -435,9 +430,7 @@ def test_scheduler_status_explicit_record_resolves_verified_runtime(monkeypatch)
     monkeypatch.setattr(
         cli,
         "_emit_operational_alert",
-        lambda *_args, **_kwargs: pytest.fail(
-            "verified scheduler status must not emit incidents"
-        ),
+        lambda *_args, **_kwargs: pytest.fail("verified scheduler status must not emit incidents"),
     )
     monkeypatch.setattr(cli, "_record_scheduler_runtime_recovery", resolved.append)
 

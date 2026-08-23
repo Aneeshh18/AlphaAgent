@@ -147,9 +147,7 @@ def _bounded_version(value: str) -> str:
     return stripped
 
 
-def current_research_policy(
-    *, name: str, version: str
-) -> ResearchPolicyIdentity:
+def current_research_policy(*, name: str, version: str) -> ResearchPolicyIdentity:
     """Snapshot the research policy as it exists right now in the frozen code."""
     name = _bounded_name(name)
     version = _bounded_version(version)

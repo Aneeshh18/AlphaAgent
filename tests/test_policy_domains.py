@@ -84,9 +84,10 @@ def test_market_profile_declares_real_repo_conventions() -> None:
 
 def test_account_policy_matches_real_cost_and_tax_dataclasses() -> None:
     identity = current_account_policy(name="test-account", version="v1")
-    assert identity.default_transaction_costs == TransactionCostPolicy(
-        commission_bps=5.0, slippage_bps=5.0
-    ).to_dict()
+    assert (
+        identity.default_transaction_costs
+        == TransactionCostPolicy(commission_bps=5.0, slippage_bps=5.0).to_dict()
+    )
     assert identity.default_tax_policy == TaxPolicy.zero().to_dict()
     assert identity.default_initial_capital == 100_000.0
     assert len(identity.content_sha256) == 64

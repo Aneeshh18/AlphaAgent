@@ -254,9 +254,7 @@ def scan_sec_fundamental_coverage(
         )
     }
     warning_rejection_projection = (
-        "rejection_codes"
-        if "rejection_codes" in ingest_columns
-        else "NULL AS rejection_codes"
+        "rejection_codes" if "rejection_codes" in ingest_columns else "NULL AS rejection_codes"
     )
     warning_runs = store.query(
         f"""
@@ -685,9 +683,7 @@ def _sec_zero_row_outcome_proof(
     }
     if any(warning_outcome.get(key) != value for key, value in expected_core.items()):
         field = next(
-            key
-            for key, value in expected_core.items()
-            if warning_outcome.get(key) != value
+            key for key, value in expected_core.items() if warning_outcome.get(key) != value
         )
         raise ValueError(
             "SEC zero-row warning outcome is inconsistent "
@@ -729,11 +725,9 @@ def _sec_zero_row_outcome_proof(
             rejection_codes=None,
         )
     )
-    if (
-        expected_codes
-        and recorded_codes != expected_codes
-        and not legacy_future_warning
-    ) or (not expected_codes and recorded_codes is not None):
+    if (expected_codes and recorded_codes != expected_codes and not legacy_future_warning) or (
+        not expected_codes and recorded_codes is not None
+    ):
         raise ValueError(
             "SEC zero-row warning outcome is inconsistent "
             f"for run {_bounded_identifier(run_id)}: rejection_codes"
@@ -744,11 +738,14 @@ def _sec_zero_row_outcome_proof(
                 "SEC zero-row warning outcome is inconsistent "
                 f"for run {_bounded_identifier(run_id)}: error"
             )
-    elif not accepted_sec_fundamental_outcome(
-        status="warning",
-        error=warning_outcome["error"],
-        rejection_codes=warning_outcome["rejection_codes"],
-    ) and not legacy_future_warning:
+    elif (
+        not accepted_sec_fundamental_outcome(
+            status="warning",
+            error=warning_outcome["error"],
+            rejection_codes=warning_outcome["rejection_codes"],
+        )
+        and not legacy_future_warning
+    ):
         raise ValueError(
             "SEC zero-row warning outcome is inconsistent "
             f"for run {_bounded_identifier(run_id)}: error"
@@ -1278,8 +1275,7 @@ def _verified_sec_fundamental_coverage(
     subject_present = {"subject_type", "subject_id"} & ingest_columns
     if subject_present and subject_present != {"subject_type", "subject_id"}:
         raise RuntimeError(
-            "Ingest subject schema is incomplete: subject_type and subject_id "
-            "must exist together."
+            "Ingest subject schema is incomplete: subject_type and subject_id must exist together."
         )
     subject_projection = (
         "subject_type, subject_id"
@@ -1287,9 +1283,7 @@ def _verified_sec_fundamental_coverage(
         else "NULL AS subject_type, NULL AS subject_id"
     )
     rejection_projection = (
-        "rejection_codes"
-        if "rejection_codes" in ingest_columns
-        else "NULL AS rejection_codes"
+        "rejection_codes" if "rejection_codes" in ingest_columns else "NULL AS rejection_codes"
     )
     fundamental_columns = {
         row["column_name"]
@@ -1359,9 +1353,7 @@ def _verified_sec_fundamental_coverage(
         )
 
     legacy_subject_filter = (
-        "AND subject_type IS NULL AND subject_id IS NULL"
-        if subject_present
-        else ""
+        "AND subject_type IS NULL AND subject_id IS NULL" if subject_present else ""
     )
     legacy_runs = store.query(
         f"""
@@ -1530,14 +1522,16 @@ def _verified_sec_fundamental_coverage(
             if legacy_capture
             else facts_reference["parser_version"]
         )
-        if (parsed_count is None) != (parsed_hash is None) or parser_version not in {
-            COMPANYFACTS_LEGACY_PARSER_VERSION,
-            COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION,
-            COMPANYFACTS_PARSER_VERSION,
-            COMPANYFACTS_NEXT_PARSER_VERSION,
-        } or (
-            legacy_capture
-            and facts_reference["parser_version"] not in legacy_capture_versions
+        if (
+            (parsed_count is None) != (parsed_hash is None)
+            or parser_version
+            not in {
+                COMPANYFACTS_LEGACY_PARSER_VERSION,
+                COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION,
+                COMPANYFACTS_PARSER_VERSION,
+                COMPANYFACTS_NEXT_PARSER_VERSION,
+            }
+            or (legacy_capture and facts_reference["parser_version"] not in legacy_capture_versions)
         ):
             _reject_relevant_sec_candidate(
                 issuer_id=issuer_id,
@@ -1600,9 +1594,7 @@ def _verified_sec_fundamental_coverage(
             continue
         expected_rejection_codes = tuple(replay_metadata["rejection_codes"])
         try:
-            recorded_rejection_codes = decode_rejection_codes(
-                evidence_rejection_codes
-            )
+            recorded_rejection_codes = decode_rejection_codes(evidence_rejection_codes)
         except (TypeError, ValueError):
             recorded_rejection_codes = None
             rejection_codes_invalid = evidence_rejection_codes is not None
@@ -1619,11 +1611,15 @@ def _verified_sec_fundamental_coverage(
                 rejection_codes=None,
             )
         )
-        if rejection_codes_invalid or (
-            expected_rejection_codes
-            and recorded_rejection_codes != expected_rejection_codes
-            and not legacy_future_warning
-        ) or (not expected_rejection_codes and recorded_rejection_codes is not None):
+        if (
+            rejection_codes_invalid
+            or (
+                expected_rejection_codes
+                and recorded_rejection_codes != expected_rejection_codes
+                and not legacy_future_warning
+            )
+            or (not expected_rejection_codes and recorded_rejection_codes is not None)
+        ):
             _reject_relevant_sec_candidate(
                 issuer_id=issuer_id,
                 run_id=run_id,
@@ -2252,9 +2248,7 @@ def scan_price_action_mismatch(
                         "provider_symbol": _optional(current.get("provider_symbol")),
                         "price_source": _optional(current.get("source")),
                         "actions_complete": True,
-                        "close_split_adjusted": bool(
-                            current.get("close_split_adjusted")
-                        ),
+                        "close_split_adjusted": bool(current.get("close_split_adjusted")),
                         "move_threshold": move_threshold,
                         "rule_bundle_version": RULE_BUNDLE_VERSION,
                         "decision_evidence_as_of": decision_date.isoformat(),
@@ -2273,9 +2267,7 @@ def scan_price_action_mismatch(
             )
 
     if latest_observed is None:
-        raise ValueError(
-            "price anomaly scan found no comparable reviewed price sessions"
-        )
+        raise ValueError("price anomaly scan found no comparable reviewed price sessions")
 
     source_boundary_at = _price_source_boundary(store, decision_date)
     clearance_proofs = _price_action_clearance_proofs(
@@ -2359,16 +2351,11 @@ def _price_action_clearance_proofs(
             current.get("actions_complete") is not True
             or current.get("close_split_adjusted") not in {True, False}
             or not all(
-                isfinite(value)
-                for value in (split_ratio, dividends, change, move_threshold)
+                isfinite(value) for value in (split_ratio, dividends, change, move_threshold)
             )
             or split_ratio <= 0
             or dividends < 0
-            or (
-                abs(change) >= move_threshold
-                and split_ratio == 1.0
-                and dividends == 0.0
-            )
+            or (abs(change) >= move_threshold and split_ratio == 1.0 and dividends == 0.0)
         ):
             continue
 
@@ -2425,9 +2412,9 @@ def _verified_price_source_row(
     provider = source.split(":", 1)[0]
     if provider not in {"yfinance", "tiingo"}:
         return None
-    provider_symbol = str(
-        stored_row.get("provider_symbol") or stored_row.get("ticker") or ""
-    ).strip().upper()
+    provider_symbol = (
+        str(stored_row.get("provider_symbol") or stored_row.get("ticker") or "").strip().upper()
+    )
     if not provider_symbol:
         return None
     exact_role = f"prices:{provider_symbol}"
@@ -2489,9 +2476,7 @@ def _verified_price_source_row(
                 "provider": provider,
                 "dataset": "daily-prices",
                 "parser_version": str(snapshot["parser_version"]),
-                "received_at": _utc_raw_snapshot_time(
-                    snapshot["received_at"]
-                ).isoformat(),
+                "received_at": _utc_raw_snapshot_time(snapshot["received_at"]).isoformat(),
                 "payload_sha256": str(snapshot["payload_sha256"]),
                 "parsed_row_count": int(snapshot["parsed_row_count"]),
                 "parsed_rows_sha256": str(snapshot["parsed_rows_sha256"]),
@@ -2578,9 +2563,7 @@ def _positive_close(row: dict[str, Any], security_id: str) -> float:
         raise ValueError(f"price row lacks a close: {security_id}@{row.get('date')}")
     close = float(value)
     if not isfinite(close) or not close > 0:
-        raise ValueError(
-            f"price row has a non-positive close: {security_id}@{row.get('date')}"
-        )
+        raise ValueError(f"price row has a non-positive close: {security_id}@{row.get('date')}")
     return close
 
 
@@ -2629,9 +2612,7 @@ def _dataset_source_boundary(
     )[0]
     latest = row["latest"]
     if latest is None:
-        raise ValueError(
-            f"{label} anomaly scan has no retained {evidence_label} to bound it"
-        )
+        raise ValueError(f"{label} anomaly scan has no retained {evidence_label} to bound it")
     return _utc_raw_snapshot_time(latest)
 
 
@@ -2664,9 +2645,7 @@ def measure_universe_coverage(
     coverage = store.universe_data_coverage(universe_id, decision_date)
     members = len(coverage)
     if not members:
-        raise ValueError(
-            f"{universe_id} has no active members on {decision_date}"
-        )
+        raise ValueError(f"{universe_id} has no active members on {decision_date}")
     priced = sum(bool(row.get("has_price_history")) for row in coverage)
     filed = sum(bool(row.get("has_pit_fundamentals")) for row in coverage)
     identified = sum(bool(row.get("security_id")) for row in coverage)
@@ -2714,9 +2693,7 @@ def scan_coverage_deterioration(
         comparable = True
         baseline_as_of = _as_date(_text(baseline, "as_of", "coverage baseline"))
         if baseline_as_of > decision_date:
-            raise ValueError(
-                "coverage baseline is later than the scanned decision date"
-            )
+            raise ValueError("coverage baseline is later than the scanned decision date")
         if str(baseline.get("universe_id") or "") != universe_id:
             raise ValueError("coverage baseline describes a different universe")
 
@@ -2791,12 +2768,10 @@ def scan_coverage_deterioration(
                         "rule_bundle_version": RULE_BUNDLE_VERSION,
                     },
                     suggested_checks=(
-                        "Check whether a reviewed membership change explains the "
-                        "difference.",
+                        "Check whether a reviewed membership change explains the difference.",
                         "Check the latest ingest and refresh outcomes for "
                         "failures or withheld rows.",
-                        "Confirm no identity or provider mapping expired "
-                        "unexpectedly.",
+                        "Confirm no identity or provider mapping expired unexpectedly.",
                         "Never backfill coverage to clear this case; restore the "
                         "source evidence instead.",
                     ),
@@ -2815,9 +2790,7 @@ def scan_coverage_deterioration(
         evidence_extra={
             "universe_id": universe_id,
             "comparable_baseline": comparable,
-            "baseline_as_of": (
-                str(baseline.get("as_of")) if baseline is not None else None
-            ),
+            "baseline_as_of": (str(baseline.get("as_of")) if baseline is not None else None),
             "current_coverage": current,
             "baseline_coverage": baseline,
             "deteriorated_metrics": len(observations),
@@ -2873,11 +2846,7 @@ def scan_mapping_drift(
         security_id = _text(member, "security_id", "reviewed universe member")
         ticker = _text(member, "ticker", "reviewed universe member").upper()
         mappings = store.provider_symbol_mappings(security_id)
-        active = [
-            row
-            for row in mappings
-            if _mapping_covers(row, decision_date)
-        ]
+        active = [row for row in mappings if _mapping_covers(row, decision_date)]
         examined_boundary.append(
             {
                 "security_id": security_id,
@@ -2899,10 +2868,7 @@ def scan_mapping_drift(
             if len(rows) < 2:
                 continue
             symbols = sorted(
-                {
-                    _text(row, "provider_symbol", "provider mapping").upper()
-                    for row in rows
-                }
+                {_text(row, "provider_symbol", "provider mapping").upper() for row in rows}
             )
             observations.append(
                 AnomalyObservation(
@@ -2973,10 +2939,7 @@ def scan_mapping_drift(
                 subject_id=f"{provider}:{symbol}",
                 severity="high",
                 confidence=CONFIDENCE_EXACT_COMPARISON,
-                title=(
-                    f"{provider} symbol {symbol} is claimed by "
-                    f"{len(distinct)} securities"
-                ),
+                title=(f"{provider} symbol {symbol} is claimed by {len(distinct)} securities"),
                 summary=(
                     "One provider symbol maps to more than one listed security "
                     "on this date. This is how a reused ticker contaminates an "
@@ -2999,8 +2962,7 @@ def scan_mapping_drift(
                     "rule_bundle_version": RULE_BUNDLE_VERSION,
                 },
                 suggested_checks=(
-                    "Determine which security genuinely owned this symbol on "
-                    "this date.",
+                    "Determine which security genuinely owned this symbol on this date.",
                     "Bound the losing mapping with an exact data_end.",
                     "Check whether prices were stored against the wrong security.",
                     "Never let a live provider result backfill a historical issuer.",
@@ -3201,14 +3163,8 @@ def scan_share_count_jump(
             if not usable:
                 continue
             latest_period = max(_as_date(row["period_end"]) for row in usable)
-            candidates = [
-                row
-                for row in usable
-                if _as_date(row["period_end"]) == latest_period
-            ]
-            representatives.append(
-                min(candidates, key=lambda row: float(row["value"]))
-            )
+            candidates = [row for row in usable if _as_date(row["period_end"]) == latest_period]
+            representatives.append(min(candidates, key=lambda row: float(row["value"])))
 
         for previous, current in zip(
             representatives,
@@ -3360,14 +3316,14 @@ def _share_count_jump_observation(
         suggested_checks=(
             "Check the issuer's filing for a split, offering or buyback covering "
             "these filing vintages.",
-            "Confirm the SEC cover-page share count was parsed with the right "
-            "unit and scale.",
-            "Re-check any market-cap or per-share factor computed from the newer "
-            "value.",
+            "Confirm the SEC cover-page share count was parsed with the right unit and scale.",
+            "Re-check any market-cap or per-share factor computed from the newer value.",
             "Never use an unreviewed provider price-adjustment factor to rescale "
             "a stored share count.",
         ),
     )
+
+
 def _invalid_share_count_observation(
     *,
     scope: str,
@@ -3398,8 +3354,7 @@ def _invalid_share_count_observation(
         severity="high",
         confidence=CONFIDENCE_EXACT_COMPARISON,
         title=(
-            f"{ticker} reports a non-positive share count "
-            f"({shares:g}) for {period_end.isoformat()}"
+            f"{ticker} reports a non-positive share count ({shares:g}) for {period_end.isoformat()}"
         ),
         summary=(
             "A listed company cannot have zero or negative shares "
@@ -3524,10 +3479,7 @@ def scan_conflicting_filings(
             # two knowable dates yields two rows. Omitting as_of_date here
             # collapsed them into one fingerprint and the ledger rejects a scan
             # that repeats a fingerprint.
-            subject_id = (
-                f"{issuer_id}:{metric}@{period_end.isoformat()}"
-                f"#{known_on.isoformat()}"
-            )
+            subject_id = f"{issuer_id}:{metric}@{period_end.isoformat()}#{known_on.isoformat()}"
             observations.append(
                 AnomalyObservation(
                     fingerprint=anomaly_fingerprint(
@@ -3574,13 +3526,11 @@ def scan_conflicting_filings(
                         "rule_bundle_version": RULE_BUNDLE_VERSION,
                     },
                     suggested_checks=(
-                        "Compare both values against the exact retained filing "
-                        "payload.",
+                        "Compare both values against the exact retained filing payload.",
                         "Check whether a restatement was stored as a duplicate "
                         "rather than a new version.",
                         "Confirm unit and scale parsing for this metric.",
-                        "Never average conflicting values or delete one without "
-                        "source evidence.",
+                        "Never average conflicting values or delete one without source evidence.",
                     ),
                 )
             )
@@ -3636,8 +3586,7 @@ def measure_universe_factor_percentiles(
         raise ValueError(f"{universe_id} has no active members on {decision_date}")
 
     tickers = sorted(
-        _text(member, "ticker", "reviewed universe member").upper()
-        for member in members
+        _text(member, "ticker", "reviewed universe member").upper() for member in members
     )
     rows = compute_composite(tickers, decision_date.isoformat(), store)
 
@@ -3874,9 +3823,7 @@ def scan_factor_percentile_jump(
             "universe_id": universe_id,
             "factor_model": factor_model,
             "comparable_baseline": comparable,
-            "baseline_as_of": (
-                str(baseline.get("as_of")) if baseline is not None else None
-            ),
+            "baseline_as_of": (str(baseline.get("as_of")) if baseline is not None else None),
             "members": measured["members"],
             "scored_members": measured["scored_members"],
             "withheld_members": len(measured["withheld_members"]),
@@ -3900,9 +3847,7 @@ def _exact_percentile(value: Any, *, ticker: str) -> float:
         raise ValueError(f"factor percentile must be numeric for {ticker}: {value!r}")
     percentile = float(value)
     if not 0.0 <= percentile <= 100.0:
-        raise ValueError(
-            f"factor percentile out of range for {ticker}: {percentile}"
-        )
+        raise ValueError(f"factor percentile out of range for {ticker}: {percentile}")
     return percentile
 
 

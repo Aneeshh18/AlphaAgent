@@ -180,14 +180,10 @@ def _require_legacy_020_schema_contract(
     constraint_contract = _canonical_sha256(normalized_constraints)
     allowed_constraints = _LEGACY_020_COLUMN_CONTRACTS.get(column_contract)
     if allowed_constraints is None or constraint_contract not in allowed_constraints:
-        raise ValueError(
-            "backup source is not a reviewed AIOS 0.2 database schema"
-        )
+        raise ValueError("backup source is not a reviewed AIOS 0.2 database schema")
     expected_core_tables = {str(row[0]) for row in columns}
     if core_tables != expected_core_tables:
-        raise ValueError(
-            "backup source is not a reviewed AIOS 0.2 database schema"
-        )
+        raise ValueError("backup source is not a reviewed AIOS 0.2 database schema")
     if "macro_legacy" in tables:
         macro_columns = {
             (str(row[0]), str(row[1]))
@@ -270,17 +266,13 @@ def create_local_backup(
     destination = (
         Path(output).resolve()
         if output is not None
-        else root
-        / "backups"
-        / f"aios-{timestamp.strftime('%Y%m%dT%H%M%SZ')}{generated_suffix}"
+        else root / "backups" / f"aios-{timestamp.strftime('%Y%m%dT%H%M%SZ')}{generated_suffix}"
     )
     if destination.exists():
         raise ValueError(f"backup destination already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
 
-    sources: list[tuple[Path, Path, bool]] = [
-        (database, Path("database") / database.name, False)
-    ]
+    sources: list[tuple[Path, Path, bool]] = [(database, Path("database") / database.name, False)]
     paper_root = root / "data" / "paper"
     if paper_root.exists():
         if paper_root.is_symlink() or not paper_root.is_dir():
@@ -313,9 +305,7 @@ def create_local_backup(
             if source.is_file():
                 sources.append((source, Path("raw") / source.relative_to(raw_root), False))
 
-    temporary = Path(
-        tempfile.mkdtemp(prefix=".aios-backup-", dir=str(destination.parent))
-    )
+    temporary = Path(tempfile.mkdtemp(prefix=".aios-backup-", dir=str(destination.parent)))
     try:
         manifest_files: list[dict[str, Any]] = []
         total_bytes = 0
@@ -340,9 +330,7 @@ def create_local_backup(
             "schema_version": BACKUP_SCHEMA_VERSION,
             "application_version": application_version,
             "database_compatibility_version": database_compatibility.version,
-            "database_schema_contract_sha256": (
-                database_compatibility.schema_contract_sha256
-            ),
+            "database_schema_contract_sha256": (database_compatibility.schema_contract_sha256),
             "created_at": timestamp.isoformat().replace("+00:00", "Z"),
             "database_file": (Path("database") / database.name).as_posix(),
             "files": manifest_files,
@@ -457,16 +445,9 @@ def verify_local_backup(path: Path) -> BackupResult:
 
     derived = _database_compatibility_version(root / database_relative)
     if compatibility is not None and compatibility != derived.version:
-        raise ValueError(
-            "backup manifest database compatibility does not match its DuckDB"
-        )
-    if (
-        schema_contract is not None
-        and schema_contract != derived.schema_contract_sha256
-    ):
-        raise ValueError(
-            "backup manifest database schema contract does not match its DuckDB"
-        )
+        raise ValueError("backup manifest database compatibility does not match its DuckDB")
+    if schema_contract is not None and schema_contract != derived.schema_contract_sha256:
+        raise ValueError("backup manifest database schema contract does not match its DuckDB")
 
     encoded = _canonical_json(manifest)
     return BackupResult(
@@ -505,9 +486,7 @@ def restore_local_backup(
         application_version=application_version,
     )
     database_relative = _safe_relative_path(manifest["database_file"])
-    source_database_compatibility = _database_compatibility_version(
-        source / database_relative
-    )
+    source_database_compatibility = _database_compatibility_version(source / database_relative)
     allowed_files: list[Path] = []
     for item in manifest["files"]:
         relative = _safe_relative_path(item["path"])
@@ -644,10 +623,14 @@ def _validate_restore_manifest_compatibility(
     if not isinstance(backup_version, str) or not backup_version.strip():
         raise ValueError("backup manifest has no application version")
     supported_additive_upgrades = {("0.2.0", "0.3.0")}
-    if backup_version != application_version and (
-        backup_version,
-        application_version,
-    ) not in supported_additive_upgrades:
+    if (
+        backup_version != application_version
+        and (
+            backup_version,
+            application_version,
+        )
+        not in supported_additive_upgrades
+    ):
         raise ValueError(
             "backup application version is incompatible with this AIOS installation: "
             f"{backup_version!r} != {application_version!r}"
@@ -669,9 +652,7 @@ def _validate_staged_restore_candidate(
     try:
         staged_compatibility = _database_compatibility_version(database_path)
         if staged_compatibility != source_database_compatibility:
-            raise ValueError(
-                "staged DuckDB compatibility differs from the verified backup"
-            )
+            raise ValueError("staged DuckDB compatibility differs from the verified backup")
         baseline = None
         if staged_compatibility.version == "0.2.0":
             from aios.local_state_upgrade import _database_baseline
@@ -698,14 +679,11 @@ def _validate_staged_restore_candidate(
 
             _require_duckdb_rows_unchanged(baseline, database_path)
         store = Store(database_path, read_only=True)
-        hard_failures = [
-            row for row in store.data_quality_report() if row["status"] == "fail"
-        ]
+        hard_failures = [row for row in store.data_quality_report() if row["status"] == "fail"]
         if hard_failures:
             names = ", ".join(str(row["check"]) for row in hard_failures[:5])
             raise ValueError(
-                "backup DuckDB has "
-                f"{len(hard_failures)} hard data-quality failure(s): {names}"
+                f"backup DuckDB has {len(hard_failures)} hard data-quality failure(s): {names}"
             )
         _validate_staged_paper_state(
             staging_root,
@@ -763,9 +741,14 @@ def _validate_staged_paper_state(
                 f"backup paper JSON is unreadable: {backup_relative.as_posix()}"
             ) from exc
         if not isinstance(raw, dict):
-            raise ValueError(
-                f"backup paper JSON is not an object: {backup_relative.as_posix()}"
-            )
+            raise ValueError(f"backup paper JSON is not an object: {backup_relative.as_posix()}")
+        if "document_kind" not in raw:
+            # Not every JSON file under data/paper/ is a governed document; an
+            # explanatory sidecar (e.g. *.factor_model_override.json) carries no
+            # document_kind by construction and is backed up verbatim without
+            # being treated as one. A file that claims a kind but names an
+            # unrecognized one below is still rejected.
+            continue
         kind = raw.get("document_kind")
         if kind == ROLLOVER_ATTEMPT_DOCUMENT_KIND:
             attempt_files.append(candidate_relative)
@@ -775,8 +758,7 @@ def _validate_staged_paper_state(
             continue
         if kind not in {ACCOUNT_DOCUMENT_KIND, PROPOSAL_DOCUMENT_KIND}:
             raise ValueError(
-                "backup paper document has an unsupported kind: "
-                f"{backup_relative.as_posix()}"
+                f"backup paper document has an unsupported kind: {backup_relative.as_posix()}"
             )
         document = read_paper_document(candidate, expected_kind=kind)
         if kind == ACCOUNT_DOCUMENT_KIND:
@@ -795,9 +777,7 @@ def _validate_staged_paper_state(
             continue
         payload = document.payload
         if not isinstance(payload.get("targets"), list) or not payload.get("proposal_id"):
-            raise ValueError(
-                f"backup paper proposal payload is incomplete: {relative.as_posix()}"
-            )
+            raise ValueError(f"backup paper proposal payload is incomplete: {relative.as_posix()}")
 
     active = forward_documents.get(DEFAULT_FORWARD_RELATIVE_PATH)
     if active is None:
@@ -828,9 +808,7 @@ def _validate_staged_paper_state(
             raise ValueError("backup forward proposal path is outside paper state")
         proposal = documents.get(relative)
         if proposal is None or proposal.kind != PROPOSAL_DOCUMENT_KIND:
-            raise ValueError(
-                f"backup forward proposal is missing: {relative.as_posix()}"
-            )
+            raise ValueError(f"backup forward proposal is missing: {relative.as_posix()}")
         if (
             record.get("proposal_id") != proposal.payload.get("proposal_id")
             or record.get("payload_sha256") != proposal.payload_sha256
@@ -865,9 +843,7 @@ def _validate_staged_paper_state(
             str(latest.payload.get("proposal_id")) not in executed
             and latest.payload.get("account_payload_sha256") != account.payload_sha256
         ):
-            raise ValueError(
-                "backup active proposal is not bound to the restored paper account"
-            )
+            raise ValueError("backup active proposal is not bound to the restored paper account")
 
     _validate_staged_rollover_attempts(
         staging_root,
@@ -926,8 +902,7 @@ def _validate_staged_rollover_attempts(
         successor = plan.get("successor")
         transaction = plan.get("transaction")
         if not all(
-            isinstance(value, dict)
-            for value in (predecessor, account, successor, transaction)
+            isinstance(value, dict) for value in (predecessor, account, successor, transaction)
         ):
             raise ValueError("backup rollover plan is incomplete")
 
@@ -946,35 +921,26 @@ def _validate_staged_rollover_attempts(
             terminal.get("account_file_sha256") != account.get("account_file_sha256")
             or terminal.get("account_execution_registry_sha256")
             != account.get("execution_registry_sha256")
-            or terminal.get("backup_manifest_sha256")
-            != prepared["backup"].get("manifest_sha256")
+            or terminal.get("backup_manifest_sha256") != prepared["backup"].get("manifest_sha256")
         ):
             raise ValueError("backup rollover terminal account evidence is inconsistent")
 
         candidate_trial_hash = prepared_state["successor_trial_file_sha256"]
-        candidate_trial_payload_hash = prepared_state[
-            "successor_trial_payload_sha256"
-        ]
+        candidate_trial_payload_hash = prepared_state["successor_trial_payload_sha256"]
         candidate_trial_id = prepared_state["successor_trial_id"]
-        candidate_proposal_hash = prepared_state[
-            "successor_proposal_payload_sha256"
-        ]
+        candidate_proposal_hash = prepared_state["successor_proposal_payload_sha256"]
         if state.latest.phase == "recovered_rolled_back":
             if any(
                 document.payload_sha256 == candidate_trial_payload_hash
                 or document.payload.get("trial_id") == candidate_trial_id
                 for document in forward_documents.values()
             ):
-                raise ValueError(
-                    "backup rolled-back rollover successor remains authoritative"
-                )
+                raise ValueError("backup rolled-back rollover successor remains authoritative")
             if any(
                 document.payload_sha256 == candidate_proposal_hash
                 for document in paper_documents.values()
             ):
-                raise ValueError(
-                    "backup rolled-back rollover proposal remains authoritative"
-                )
+                raise ValueError("backup rolled-back rollover proposal remains authoritative")
             continue
 
         if state.latest.phase != "verified":
@@ -982,8 +948,7 @@ def _validate_staged_rollover_attempts(
         if (
             terminal.get("authority") != "successor"
             or terminal.get("active_trial_file_sha256") != candidate_trial_hash
-            or terminal.get("active_trial_payload_sha256")
-            != candidate_trial_payload_hash
+            or terminal.get("active_trial_payload_sha256") != candidate_trial_payload_hash
             or terminal.get("paper_fill_recorded") is not False
             or terminal.get("broker_order_sent") is not False
         ):
@@ -997,9 +962,7 @@ def _validate_staged_rollover_attempts(
             and _file_sha256(staging_root / relative) == candidate_trial_hash
         ]
         if len(matching_trials) != 1:
-            raise ValueError(
-                "backup verified rollover successor trial is missing or duplicated"
-            )
+            raise ValueError("backup verified rollover successor trial is missing or duplicated")
         _relative, successor_trial = matching_trials[0]
         lineage = successor_trial.payload.get("rollover_lineage")
         if (
@@ -1008,8 +971,7 @@ def _validate_staged_rollover_attempts(
             or lineage.get("schema_version") != ROLLOVER_LINEAGE_SCHEMA_VERSION
             or lineage.get("plan_sha256") != prepared["plan_sha256"]
             or lineage.get("attempt_id") != prepared["attempt_id"]
-            or lineage.get("backup_manifest_sha256")
-            != prepared["backup"].get("manifest_sha256")
+            or lineage.get("backup_manifest_sha256") != prepared["backup"].get("manifest_sha256")
         ):
             raise ValueError("backup rollover successor lineage is inconsistent")
 
@@ -1103,9 +1065,7 @@ def drill_local_backup(
 
         store = Store(database_target, read_only=True)
         try:
-            hard_failures = [
-                row for row in store.data_quality_report() if row["status"] == "fail"
-            ]
+            hard_failures = [row for row in store.data_quality_report() if row["status"] == "fail"]
             raw = verify_raw_snapshots(
                 store=store,
                 project_root=scratch,
@@ -1115,8 +1075,7 @@ def drill_local_backup(
         if hard_failures:
             names = ", ".join(str(row["check"]) for row in hard_failures[:5])
             raise ValueError(
-                f"restored database has {len(hard_failures)} hard validation "
-                f"failure(s): {names}"
+                f"restored database has {len(hard_failures)} hard validation failure(s): {names}"
             )
         return RestoreDrillResult(
             source=source.path,
@@ -1157,18 +1116,14 @@ def _copy_sqlite_snapshot(source: Path, target: Path) -> None:
     ):
         source_connection.backup(target_connection)
         target_connection.commit()
-        checkpoint = target_connection.execute(
-            "PRAGMA wal_checkpoint(TRUNCATE)"
-        ).fetchone()
+        checkpoint = target_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         if checkpoint is not None and int(checkpoint[0]) != 0:
             raise RuntimeError("operations backup SQLite checkpoint was busy")
         journal_mode = str(
             target_connection.execute("PRAGMA journal_mode = DELETE").fetchone()[0]
         ).lower()
         if journal_mode != "delete":
-            raise RuntimeError(
-                "operations backup SQLite snapshot is not self-contained"
-            )
+            raise RuntimeError("operations backup SQLite snapshot is not self-contained")
 
 
 def _verify_operations_ledger(path: Path) -> None:
@@ -1187,25 +1142,18 @@ def _verify_operations_ledger(path: Path) -> None:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA query_only = ON")
             integrity = [
-                str(row[0])
-                for row in connection.execute("PRAGMA integrity_check").fetchall()
+                str(row[0]) for row in connection.execute("PRAGMA integrity_check").fetchall()
             ]
             if integrity != ["ok"]:
                 detail = integrity[0] if integrity else "no result"
-                raise ValueError(
-                    f"operations backup SQLite integrity check failed: {detail}"
-                )
-            foreign_key_failures = connection.execute(
-                "PRAGMA foreign_key_check"
-            ).fetchall()
+                raise ValueError(f"operations backup SQLite integrity check failed: {detail}")
+            foreign_key_failures = connection.execute("PRAGMA foreign_key_check").fetchall()
             if foreign_key_failures:
                 raise ValueError(
                     "operations backup foreign-key check failed: "
                     f"{len(foreign_key_failures)} violation(s)"
                 )
-            schema_version = int(
-                connection.execute("PRAGMA user_version").fetchone()[0]
-            )
+            schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             tables = {
                 str(row["name"])
                 for row in connection.execute(
@@ -1223,22 +1171,17 @@ def _verify_operations_ledger(path: Path) -> None:
                     """
                 ).fetchall()
             }
-            anomaly_objects = {
-                item for item in schema_objects if item[1].startswith("anomaly_")
-            }
+            anomaly_objects = {item for item in schema_objects if item[1].startswith("anomaly_")}
             if schema_version == 0:
                 if anomaly_objects:
                     raise ValueError(
-                        "operations backup has anomaly evidence without a "
-                        "recognized schema version"
+                        "operations backup has anomaly evidence without a recognized schema version"
                     )
                 return
             if schema_version < 0:
                 raise ValueError("operations backup has no recognized schema version")
             if schema_version > ALERT_SCHEMA_VERSION:
-                raise ValueError(
-                    "operations backup schema is newer than this AIOS installation"
-                )
+                raise ValueError("operations backup schema is newer than this AIOS installation")
             if schema_version < ALERT_SCHEMA_VERSION:
                 return
 
@@ -1263,14 +1206,9 @@ def _verify_operations_ledger(path: Path) -> None:
                 )
             required_incident_objects = {
                 ("table", "incident_events"),
-                *(
-                    ("trigger", trigger_name)
-                    for trigger_name in REQUIRED_INCIDENT_TRIGGERS
-                ),
+                *(("trigger", trigger_name) for trigger_name in REQUIRED_INCIDENT_TRIGGERS),
             }
-            missing_incident_objects = sorted(
-                required_incident_objects - schema_objects
-            )
+            missing_incident_objects = sorted(required_incident_objects - schema_objects)
             if missing_incident_objects:
                 missing_type, missing_name = missing_incident_objects[0]
                 raise ValueError(
@@ -1279,14 +1217,11 @@ def _verify_operations_ledger(path: Path) -> None:
                 )
             event_columns = {
                 str(row["name"])
-                for row in connection.execute(
-                    "PRAGMA table_info(anomaly_case_events)"
-                ).fetchall()
+                for row in connection.execute("PRAGMA table_info(anomaly_case_events)").fetchall()
             }
             if "event_sequence" not in event_columns:
                 raise ValueError(
-                    "operations backup anomaly schema is incomplete: "
-                    "missing anomaly event sequence"
+                    "operations backup anomaly schema is incomplete: missing anomaly event sequence"
                 )
             if connection.execute(
                 """
@@ -1295,9 +1230,7 @@ def _verify_operations_ledger(path: Path) -> None:
                 WHERE event_sequence IS NULL OR event_sequence <= 0
                 """
             ).fetchone()[0]:
-                raise ValueError(
-                    "operations backup anomaly event sequence is invalid"
-                )
+                raise ValueError("operations backup anomaly event sequence is invalid")
 
             cases = connection.execute("SELECT * FROM anomaly_cases").fetchall()
             for case in cases:
@@ -1348,20 +1281,17 @@ def _verify_anomaly_observation_events(connection: sqlite3.Connection) -> None:
             row["scan_id"] is None
             or row["evidence_json"] is None
             or len(expected_sha256) != 64
-            or hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
-            != expected_sha256
+            or hashlib.sha256(payload_json.encode("utf-8")).hexdigest() != expected_sha256
         ):
             raise ValueError(
-                "operations backup anomaly observation event is inconsistent: "
-                f"{row['event_id']}"
+                f"operations backup anomaly observation event is inconsistent: {row['event_id']}"
             )
         try:
             payload = json.loads(payload_json)
             evidence = json.loads(str(row["evidence_json"]))
         except json.JSONDecodeError as exc:
             raise ValueError(
-                "operations backup anomaly observation event is invalid: "
-                f"{row['event_id']}"
+                f"operations backup anomaly observation event is invalid: {row['event_id']}"
             ) from exc
         manifest = evidence.get("observation_manifest") if isinstance(evidence, dict) else None
         linked = (
@@ -1377,8 +1307,7 @@ def _verify_anomaly_observation_events(connection: sqlite3.Connection) -> None:
         )
         if not linked:
             raise ValueError(
-                "operations backup anomaly observation event is inconsistent: "
-                f"{row['event_id']}"
+                f"operations backup anomaly observation event is inconsistent: {row['event_id']}"
             )
 
 

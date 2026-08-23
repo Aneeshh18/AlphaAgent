@@ -36,6 +36,7 @@ from aios.universe_rollforward import (
     MAX_ARCHIVE_STALENESS_DAYS,
     OFFICIAL_ARCHIVE_URL,
     PRESS_ARCHIVE_PARSER_VERSION,
+    _accepted_activation_component_divergence,
     is_constituent_change_title,
     parse_component_snapshot,
     parse_press_archive,
@@ -351,12 +352,8 @@ def capture_universe_change_state(
         """,
         (normalized_universe, coverage, coverage, coverage),
     )
-    member_identities = {
-        (str(row["ticker"]), str(row["security_id"])) for row in members
-    }
-    observed_identities = {
-        (str(row["ticker"]), str(row["security_id"])) for row in identities
-    }
+    member_identities = {(str(row["ticker"]), str(row["security_id"])) for row in members}
+    observed_identities = {(str(row["ticker"]), str(row["security_id"])) for row in identities}
     if observed_identities != member_identities or len(identities) != len(members):
         raise ValueError("security identity assignments do not exactly mirror membership")
     if any(row["effective_end"] != boundary for row in identities):
@@ -386,9 +383,9 @@ def capture_universe_change_state(
         """,
         (*security_ids, coverage, coverage),
     )
-    if len(owners) != len(security_ids) or {
-        str(row["security_id"]) for row in owners
-    } != set(security_ids):
+    if len(owners) != len(security_ids) or {str(row["security_id"]) for row in owners} != set(
+        security_ids
+    ):
         raise ValueError("universe change state requires one active issuer per security")
     if any(row["effective_end"] != boundary for row in owners):
         raise ValueError("security issuer assignments do not share the certified edge")
@@ -417,9 +414,7 @@ def capture_universe_change_state(
         """,
         (*issuer_ids, coverage, coverage),
     )
-    if len(ciks) != len(issuer_ids) or {
-        str(row["issuer_id"]) for row in ciks
-    } != set(issuer_ids):
+    if len(ciks) != len(issuer_ids) or {str(row["issuer_id"]) for row in ciks} != set(issuer_ids):
         raise ValueError("universe change state requires one active CIK per issuer")
     if any(row["effective_end"] != boundary for row in ciks):
         raise ValueError("issuer CIK assignments do not share the certified edge")
@@ -552,9 +547,7 @@ def build_universe_change_plan(
         """,
         (run_id,),
     )
-    expected_links = sorted(
-        (item.role, item.snapshot_id) for item in evidence_items
-    )
+    expected_links = sorted((item.role, item.snapshot_id) for item in evidence_items)
     observed_links = [(str(row["role"]), str(row["snapshot_id"])) for row in linked]
     if observed_links != expected_links:
         raise ValueError("plan evidence does not exactly cover the attestation run")
@@ -571,14 +564,11 @@ def build_universe_change_plan(
         raise ValueError("official archive evidence pages are not contiguous")
     detail_roles = [item.role for item in ordered_details]
     expected_detail_roles = [
-        f"candidate_release_detail_{position:03d}"
-        for position in range(len(ordered_details))
+        f"candidate_release_detail_{position:03d}" for position in range(len(ordered_details))
     ]
     if detail_roles != expected_detail_roles:
         raise ValueError("official detail evidence roles are not canonical and contiguous")
-    selected_details = [
-        item for item in ordered_details if item.source_url == release_url
-    ]
+    selected_details = [item for item in ordered_details if item.source_url == release_url]
     if len(selected_details) != 1:
         raise ValueError("one detail observation must match the selected official release")
     selected_detail = selected_details[0]
@@ -604,12 +594,10 @@ def build_universe_change_plan(
     )
 
     verified_archives = tuple(
-        _read_expected_evidence(store=store, root=root, expected=item)
-        for item in ordered_archives
+        _read_expected_evidence(store=store, root=root, expected=item) for item in ordered_archives
     )
     verified_details = tuple(
-        _read_expected_evidence(store=store, root=root, expected=item)
-        for item in ordered_details
+        _read_expected_evidence(store=store, root=root, expected=item) for item in ordered_details
     )
     selected_detail_index = ordered_details.index(selected_detail)
     verified_component = _read_expected_evidence(
@@ -651,8 +639,7 @@ def build_universe_change_plan(
         raise ValueError("official release is not a recognized S&P 500 change")
 
     detail_changes = tuple(
-        parse_sp500_constituent_changes(verified.payload)
-        for verified in verified_details
+        parse_sp500_constituent_changes(verified.payload) for verified in verified_details
     )
     changes = detail_changes[selected_detail_index]
     effective_dates = {change.effective_date for change in changes}
@@ -677,12 +664,9 @@ def build_universe_change_plan(
         raise ValueError("source attestation has invalid review clocks")
     if target_coverage > completed_date:
         raise ValueError("source attestation review clocks are inconsistent")
-    if (
-        us_equity_sessions(target_coverage, target_coverage + timedelta(days=1))
-        != [target_coverage]
-        or us_equity_sessions(completed_date, completed_date + timedelta(days=1))
-        != [completed_date]
-    ):
+    if us_equity_sessions(target_coverage, target_coverage + timedelta(days=1)) != [
+        target_coverage
+    ] or us_equity_sessions(completed_date, completed_date + timedelta(days=1)) != [completed_date]:
         raise ValueError("source attestation coverage dates are not U.S. equity sessions")
     event_sessions = us_equity_sessions(effective_date, effective_date + timedelta(days=1))
     prior_sessions = us_equity_sessions(
@@ -764,12 +748,33 @@ def build_universe_change_plan(
     component_ciks = {component.ticker: component.cik for component in components}
     expected_after_tickers = (before_tickers - set(deletions)) | set(additions)
     component_tickers = set(component_ciks)
+    lag_reconciliation: dict[str, Any] | None = None
     if component_tickers == before_tickers:
         component_classification = "matches_before"
     elif component_tickers == expected_after_tickers:
         component_classification = "matches_after"
     else:
-        raise ValueError("component snapshot matches neither before nor planned set")
+        # The independent community mirror can also still reflect the exact
+        # pre-activation set of one earlier, already-accepted constituent
+        # event (see universe_rollforward._accepted_activation_component_
+        # divergence). That reconciliation is receipt-bound to one immutable
+        # activation plus dated post-event IVV holdings evidence, so reusing
+        # it here does not lower the evidence bar: it is the same proof the
+        # daily no-change rollforward already accepts, replayed fresh against
+        # this plan's own before/component sets rather than trusted from a
+        # stale attestation.
+        lag_reconciliation = _accepted_activation_component_divergence(
+            store,
+            universe_id=normalized_universe,
+            target=target_coverage,
+            reviewed_tickers=before_tickers,
+            component_tickers=component_tickers,
+            missing_components=sorted(before_tickers - component_tickers),
+            unexpected_components=sorted(component_tickers - before_tickers),
+        )
+        if lag_reconciliation is None:
+            raise ValueError("component snapshot matches neither before nor planned set")
+        component_classification = "matches_before"
     if len(expected_after_tickers) != expected_member_count:
         raise ValueError("planned constituent change does not preserve the member count")
     mismatch_detail = _validate_attestation_projection(
@@ -781,6 +786,7 @@ def build_universe_change_plan(
         additions=set(additions),
         deletions=set(deletions),
         component_classification=component_classification,
+        lag_reconciliation=lag_reconciliation,
         expected_future_releases=future_release_evidence,
     )
     incoming_component_evidence = _validate_component_lineage(
@@ -814,9 +820,7 @@ def build_universe_change_plan(
         "source_attestation_id": attestation_id,
         "source_attestation": {
             **attestation_projection,
-            "projection_sha256": _canonical_payload_sha256(
-                attestation_projection
-            ),
+            "projection_sha256": _canonical_payload_sha256(attestation_projection),
         },
         "ingest_outcome": {
             **ingest_outcome,
@@ -858,6 +862,7 @@ def build_universe_change_plan(
             "assurance": "byte_identity_only_not_semantically_validated",
         },
         "component_set_classification": component_classification,
+        "component_lag_reconciliation": lag_reconciliation,
         "incoming_component_evidence": incoming_component_evidence,
         "safety": {
             "network_used": False,
@@ -881,11 +886,7 @@ def build_universe_change_plan(
                 if component_classification == "matches_before"
                 else []
             ),
-            *(
-                ["multi_page_archive_not_double_observed"]
-                if len(ordered_archives) > 1
-                else []
-            ),
+            *(["multi_page_archive_not_double_observed"] if len(ordered_archives) > 1 else []),
         ],
     }
     canonical = _canonical_json(payload)
@@ -957,9 +958,7 @@ def _capture_paper_tree_once(root: Path) -> list[dict[str, Any]]:
 
 
 def _enumerate_paper_files(paper_root: Path) -> list[Path]:
-    descriptor, _sentinel = _open_absolute_parent(
-        paper_root / ".aios-paper-root"
-    )
+    descriptor, _sentinel = _open_absolute_parent(paper_root / ".aios-paper-root")
     directory_flags = (
         os.O_RDONLY
         | _required_os_flag("O_DIRECTORY")
@@ -986,10 +985,7 @@ def _enumerate_paper_files(paper_root: Path) -> list[Path]:
             raise ValueError("paper state changed during enumeration") from exc
         for name, metadata in sorted(entries, key=lambda item: item[0]):
             child_relative = relative / name
-            if (
-                len(child_relative.as_posix().encode("utf-8"))
-                > _MAX_PAPER_RELATIVE_PATH_BYTES
-            ):
+            if len(child_relative.as_posix().encode("utf-8")) > _MAX_PAPER_RELATIVE_PATH_BYTES:
                 raise ValueError("paper state contains an overlong relative path")
             if stat.S_ISLNK(metadata.st_mode):
                 raise ValueError("paper state cannot contain symbolic links")
@@ -1141,16 +1137,12 @@ def _validate_archive_replay(
             raise ValueError("official archive page size is invalid")
         oldest = min(release.release_date for release in releases)
         final_page = page_number == len(pages) - 1
-        if not final_page and (
-            len(releases) != ARCHIVE_PAGE_SIZE or oldest <= prior_coverage
-        ):
+        if not final_page and (len(releases) != ARCHIVE_PAGE_SIZE or oldest <= prior_coverage):
             raise ValueError("official archive evidence violates producer paging")
         if final_page and oldest > prior_coverage:
             raise ValueError("official archive evidence does not reach prior coverage")
         if page_number:
-            previous_oldest = min(
-                release.release_date for release in pages[page_number - 1]
-            )
+            previous_oldest = min(release.release_date for release in pages[page_number - 1])
             current_newest = max(release.release_date for release in releases)
             if current_newest > previous_oldest:
                 raise ValueError("official archive pages are chronologically inverted")
@@ -1158,9 +1150,7 @@ def _validate_archive_replay(
     maximum_plausible_date = checked_at.date() + timedelta(days=1)
     if any(release.release_date > maximum_plausible_date for release in releases):
         raise ValueError("official archive evidence contains an implausible future date")
-    eligible = [
-        release for release in releases if release.release_date <= completed_date
-    ]
+    eligible = [release for release in releases if release.release_date <= completed_date]
     if not eligible:
         raise ValueError("official archive evidence has no completed-date releases")
     newest = max(release.release_date for release in eligible)
@@ -1221,14 +1211,8 @@ def _validate_run_lineage(
     )
     started = _naive_timestamp(outcome["started_at"], label="ingest started_at")
     finished = _naive_timestamp(outcome["finished_at"], label="ingest finished_at")
-    plausible_upper_bound = (
-        datetime.now(UTC).replace(tzinfo=None) + _MAX_LEGACY_TIMESTAMP_ZONE_SKEW
-    )
-    if (
-        started != checked
-        or attestation_created > finished
-        or finished > plausible_upper_bound
-    ):
+    plausible_upper_bound = datetime.now(UTC).replace(tzinfo=None) + _MAX_LEGACY_TIMESTAMP_ZONE_SKEW
+    if started != checked or attestation_created > finished or finished > plausible_upper_bound:
         raise ValueError("source attestation and ingest clocks are inconsistent")
     for verified in verified_evidence:
         metadata = verified.metadata
@@ -1268,13 +1252,9 @@ def _validate_component_lineage(
 ) -> list[dict[str, str]]:
     members = {str(row["ticker"]): str(row["security_id"]) for row in before.payload["members"]}
     owners = {
-        str(row["security_id"]): str(row["issuer_id"])
-        for row in before.payload["security_issuers"]
+        str(row["security_id"]): str(row["issuer_id"]) for row in before.payload["security_issuers"]
     }
-    active_ciks = {
-        str(row["issuer_id"]): str(row["cik"])
-        for row in before.payload["issuer_ciks"]
-    }
+    active_ciks = {str(row["issuer_id"]): str(row["cik"]) for row in before.payload["issuer_ciks"]}
     security_ids = sorted(members.values())
     placeholders = ",".join("?" for _ in security_ids)
     lineage_rows = store.query(
@@ -1329,6 +1309,7 @@ def _validate_attestation_projection(
     additions: set[str],
     deletions: set[str],
     component_classification: str,
+    lag_reconciliation: dict[str, Any] | None,
     expected_future_releases: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if (
@@ -1338,10 +1319,8 @@ def _validate_attestation_projection(
         or int(attestation["relevant_release_count"]) != len(candidates)
         or int(attestation["reviewed_member_count"]) != len(before_tickers)
         or int(attestation["component_count"]) != len(component_tickers)
-        or str(attestation["reviewed_member_set_sha256"])
-        != _newline_set_sha256(before_tickers)
-        or str(attestation["component_set_sha256"])
-        != _newline_set_sha256(component_tickers)
+        or str(attestation["reviewed_member_set_sha256"]) != _newline_set_sha256(before_tickers)
+        or str(attestation["component_set_sha256"]) != _newline_set_sha256(component_tickers)
     ):
         raise ValueError("source attestation projection conflicts with replayed evidence")
     mismatch = _canonical_json_object(
@@ -1362,9 +1341,19 @@ def _validate_attestation_projection(
         raise ValueError("source attestation mismatch detail has an unsupported shape")
     missing = mismatch.get("missing_from_component_snapshot")
     unexpected = mismatch.get("unexpected_in_component_snapshot")
-    expected_missing = [] if component_classification == "matches_before" else sorted(deletions)
-    expected_unexpected = [] if component_classification == "matches_before" else sorted(additions)
-    if missing != expected_missing or unexpected != expected_unexpected:
+    if lag_reconciliation is not None:
+        raw_expected_missing = sorted(before_tickers - component_tickers)
+        raw_expected_unexpected = sorted(component_tickers - before_tickers)
+        resolved_mismatch_count = 0
+    elif component_classification == "matches_before":
+        raw_expected_missing = []
+        raw_expected_unexpected = []
+        resolved_mismatch_count = 0
+    else:
+        raw_expected_missing = sorted(deletions)
+        raw_expected_unexpected = sorted(additions)
+        resolved_mismatch_count = len(deletions) + len(additions)
+    if missing != raw_expected_missing or unexpected != raw_expected_unexpected:
         raise ValueError("source attestation component delta is unrelated to the event")
     for field in (
         "reference_identity_issues",
@@ -1373,18 +1362,23 @@ def _validate_attestation_projection(
     ):
         if mismatch.get(field) != []:
             raise ValueError("source attestation contains unrelated review blockers")
-    if mismatch.get("accepted_activation_component_lag") is not None:
+    stored_lag = mismatch.get("accepted_activation_component_lag")
+    if lag_reconciliation is None:
+        if stored_lag is not None:
+            raise ValueError(
+                "universe-change activation cannot consume an already reconciled "
+                "component-lag attestation"
+            )
+    elif stored_lag != lag_reconciliation:
         raise ValueError(
-            "universe-change activation cannot consume an already reconciled "
-            "component-lag attestation"
+            "source attestation component-lag reconciliation does not match "
+            "the independently replayed evidence"
         )
     if mismatch["future_effective_releases"] != expected_future_releases:
         raise ValueError("source attestation future-release evidence is inconsistent")
-    mismatch_count = len(expected_missing) + len(expected_unexpected)
-    if (
-        int(attestation["identity_mismatch_count"]) != mismatch_count
-        or int(attestation["identity_match_count"]) != len(before_tickers)
-    ):
+    if int(attestation["identity_mismatch_count"]) != resolved_mismatch_count or int(
+        attestation["identity_match_count"]
+    ) != len(before_tickers):
         raise ValueError("source attestation mismatch count is inconsistent")
     return mismatch
 

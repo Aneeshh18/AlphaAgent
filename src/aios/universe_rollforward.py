@@ -39,9 +39,7 @@ from aios.raw_snapshots import attach_parsed_rows_evidence
 from aios.storage.store import Store, get_store
 
 OFFICIAL_ARCHIVE_URL = "https://press.spglobal.com/index.php?s=2429&l=100"
-COMPONENT_SNAPSHOT_URL = (
-    "https://raw.githubusercontent.com/fja05680/sp500/master/sp500.csv"
-)
+COMPONENT_SNAPSHOT_URL = "https://raw.githubusercontent.com/fja05680/sp500/master/sp500.csv"
 NEW_YORK = ZoneInfo("America/New_York")
 MAX_ARCHIVE_PAGES = 10
 ARCHIVE_PAGE_SIZE = 100
@@ -49,8 +47,7 @@ MAX_ARCHIVE_STALENESS_DAYS = 14
 MINIMUM_MEMBERS = 450
 MAXIMUM_MEMBERS = 550
 IVV_HOLDINGS_URL = (
-    "https://www.ishares.com/us/products/239726/"
-    "ishares-core-s-p-500-etf/latest-holdings.csv"
+    "https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv"
 )
 COMPONENT_DIVERGENCE_MODE = "receipt_bound_component_divergence"
 COMPONENT_RECONCILIATION_BASIS = "accepted_activation_receipt+dated_ivv_holdings"
@@ -250,15 +247,13 @@ def roll_forward_sp500_coverage(
             and is_constituent_change_title(release.title)
             and not _source_contains_release_url(reviewed_sources, release.url)
         ]
-        blocking_candidates, future_changes, candidate_errors = (
-            _classify_candidate_release_timing(
-                getter,
-                db,
-                run_id,
-                candidates=candidates,
-                target=target,
-                project_root=root,
-            )
+        blocking_candidates, future_changes, candidate_errors = _classify_candidate_release_timing(
+            getter,
+            db,
+            run_id,
+            candidates=candidates,
+            target=target,
+            project_root=root,
         )
         mismatch_detail = {
             "missing_from_component_snapshot": missing_components[:100],
@@ -295,10 +290,7 @@ def roll_forward_sp500_coverage(
                 "formal event import."
             )
         elif accepted:
-            detail = (
-                "No unreviewed constituent-change announcement or reference drift "
-                "was found."
-            )
+            detail = "No unreviewed constituent-change announcement or reference drift was found."
         else:
             detail = _blocked_detail(blocking_candidates, mismatch_count)
         matching_identities = max(0, len(references) - len(identity_issues) - len(cik_mismatches))
@@ -333,11 +325,7 @@ def roll_forward_sp500_coverage(
             source="spglobal+fja05680",
             table_name="universe_coverage_attestations",
             rows_inserted=1 if accepted else 0,
-            rows_rejected=(
-                0
-                if accepted
-                else max(1, len(blocking_candidates) + mismatch_count)
-            ),
+            rows_rejected=(0 if accepted else max(1, len(blocking_candidates) + mismatch_count)),
             started_at=started_at,
             finished_at=datetime.now(UTC),
             status="success" if accepted else "warning",
@@ -418,14 +406,10 @@ def parse_sp500_constituent_changes(payload: bytes) -> list[ConstituentChange]:
         cells = [" ".join(unescape(cell).replace("\xa0", " ").split()) for cell in raw_cells]
         normalized_cells = [cell.casefold().replace(" ", "") for cell in cells]
         index_positions = [
-            position
-            for position, cell in enumerate(normalized_cells)
-            if cell == "s&p500"
+            position for position, cell in enumerate(normalized_cells) if cell == "s&p500"
         ]
         sp_index_positions = [
-            position
-            for position, cell in enumerate(normalized_cells)
-            if cell.startswith("s&p")
+            position for position, cell in enumerate(normalized_cells) if cell.startswith("s&p")
         ]
         action_positions = [
             position
@@ -444,11 +428,7 @@ def parse_sp500_constituent_changes(payload: bytes) -> list[ConstituentChange]:
             # Official multi-index announcements share one table. Other named
             # S&P indices are outside this parser's S&P 500 scope.
             continue
-        if (
-            len(index_positions) != 1
-            or len(sp_index_positions) != 1
-            or len(action_positions) != 1
-        ):
+        if len(index_positions) != 1 or len(sp_index_positions) != 1 or len(action_positions) != 1:
             raise ValueError("S&P 500 change table has an ambiguous index/action row")
         action_position = action_positions[0]
         if index_positions[0] + 1 != action_position:
@@ -493,10 +473,7 @@ def parse_sp500_constituent_changes(payload: bytes) -> list[ConstituentChange]:
     deletions = sum(change.action == "deletion" for change in changes)
     if additions != deletions:
         raise ValueError("S&P 500 change table additions and deletions are unbalanced")
-    keys = {
-        (change.effective_date, change.action, change.ticker)
-        for change in changes
-    }
+    keys = {(change.effective_date, change.action, change.ticker) for change in changes}
     if len(keys) != len(changes):
         raise ValueError("S&P 500 change table repeats an event row")
     return sorted(
@@ -533,8 +510,7 @@ def parse_component_snapshot(payload: bytes) -> list[ComponentReference]:
         rows.append(ComponentReference(ticker, cik))
     if not MINIMUM_MEMBERS <= len(rows) <= MAXIMUM_MEMBERS:
         raise ValueError(
-            f"component snapshot has {len(rows)} rows; expected "
-            f"{MINIMUM_MEMBERS}-{MAXIMUM_MEMBERS}"
+            f"component snapshot has {len(rows)} rows; expected {MINIMUM_MEMBERS}-{MAXIMUM_MEMBERS}"
         )
     return sorted(rows, key=lambda row: row.ticker)
 
@@ -584,9 +560,7 @@ def _fetch_official_archive(
         if len(page_releases) < ARCHIVE_PAGE_SIZE:
             break
     if not reached_prior:
-        raise ValueError(
-            "S&P press archive pages do not reach the existing certification boundary"
-        )
+        raise ValueError("S&P press archive pages do not reach the existing certification boundary")
     result = sorted(
         (
             release
@@ -600,9 +574,7 @@ def _fetch_official_archive(
         raise ValueError("S&P press archive has no releases through the completed New York day")
     newest = max(row.release_date for row in result)
     if (completed_new_york_date - newest).days > MAX_ARCHIVE_STALENESS_DAYS:
-        raise ValueError(
-            f"S&P press archive appears stale: newest release is {newest.isoformat()}"
-        )
+        raise ValueError(f"S&P press archive appears stale: newest release is {newest.isoformat()}")
     if any(row.release_date > checked_at.astimezone(NEW_YORK).date() for row in releases.values()):
         raise ValueError("S&P press archive contains a future-dated release")
     return result
@@ -772,8 +744,7 @@ def _bounded_coverage_boundary(
             f"{MINIMUM_MEMBERS}-{MAXIMUM_MEMBERS}"
         )
     if any(
-        row["effective_end"] != boundary_end or row["end_known_date"] != prior
-        for row in members
+        row["effective_end"] != boundary_end or row["end_known_date"] != prior for row in members
     ):
         raise ValueError(f"{universe_id} membership rows do not share one bounded edge")
     return prior, members
@@ -917,11 +888,7 @@ def _reviewed_references(
 def sp500_archive_page_url(page: int) -> str:
     """Return the exact reviewed S&P press-archive URL for one page."""
 
-    if (
-        isinstance(page, bool)
-        or not isinstance(page, int)
-        or not 0 <= page < MAX_ARCHIVE_PAGES
-    ):
+    if isinstance(page, bool) or not isinstance(page, int) or not 0 <= page < MAX_ARCHIVE_PAGES:
         raise ValueError("S&P press archive page is out of bounds")
     return (
         OFFICIAL_ARCHIVE_URL
@@ -933,11 +900,7 @@ def sp500_archive_page_url(page: int) -> str:
 def sp500_archive_page_role(page: int) -> str:
     """Return the canonical evidence role for one S&P archive page."""
 
-    if (
-        isinstance(page, bool)
-        or not isinstance(page, int)
-        or not 0 <= page < MAX_ARCHIVE_PAGES
-    ):
+    if isinstance(page, bool) or not isinstance(page, int) or not 0 <= page < MAX_ARCHIVE_PAGES:
         raise ValueError("S&P press archive page is out of bounds")
     return f"official_release_archive_page_{page:03d}"
 
@@ -1004,6 +967,9 @@ def _latest_accepted_component_divergence(
     return dict(reconciliation)
 
 
+_MAX_COMPONENT_DIVERGENCE_CHAIN_HOPS = 25
+
+
 def _accepted_activation_component_divergence(
     store: Store,
     *,
@@ -1014,15 +980,19 @@ def _accepted_activation_component_divergence(
     missing_components: list[str],
     unexpected_components: list[str],
 ) -> dict[str, object] | None:
-    """Reconcile one exact, receipt-proved community-source divergence.
+    """Reconcile a chain of exact, receipt-proved community-source divergences.
 
     The community component file remains the normal current-set cross-check. It
-    may expose the exact pre-event set only when an immutable accepted activation
-    receipt hashes both complete sets, its event rows explain every difference,
-    and dated post-event IVV evidence confirms every addition and deletion. The
-    rule has no clock-based expiry: exact pre/post set identity naturally limits
-    it to one outstanding event. Any later event or unrelated difference changes
-    those sets and continues to fail closed.
+    may expose an earlier pre-event set only when an unbroken sequence of
+    immutable accepted activation receipts hashes every complete set along the
+    way, each receipt's own event rows explain exactly its own difference, and
+    each receipt's own dated post-event IVV evidence confirms its own addition
+    and deletion. Every hop is independently verified exactly as a single
+    outstanding event would be; chaining only lets the community file lag
+    behind more than one already-accepted, already-verified activation instead
+    of exactly one. The rule has no clock-based expiry: exact hash-linkage
+    naturally bounds it to the true accepted history, and any unrelated
+    difference continues to fail closed.
     """
 
     if not missing_components and not unexpected_components:
@@ -1036,6 +1006,7 @@ def _accepted_activation_component_divergence(
         """,
         (universe_id,),
     )
+    hops_by_after_hash: dict[str, dict[str, object]] = {}
     for row in rows:
         try:
             payload = json.loads(str(row["activation_payload_json"]))
@@ -1054,6 +1025,8 @@ def _accepted_activation_component_divergence(
             or not isinstance(reconciliation, dict)
         ):
             continue
+        before_hash = receipt.get("before_member_set_sha256")
+        after_hash = receipt.get("after_member_set_sha256")
         if (
             receipt.get("activation_id") != row["activation_id"]
             or receipt.get("universe_id") != universe_id
@@ -1064,10 +1037,8 @@ def _accepted_activation_component_divergence(
             or not effective <= holdings_as_of <= target
             or post_event_reconciliation.get("source_url") != IVV_HOLDINGS_URL
             or reconciliation.get("fund") != "IVV"
-            or _canonical_list_sha256(component_tickers)
-            != receipt.get("before_member_set_sha256")
-            or _canonical_list_sha256(reviewed_tickers)
-            != receipt.get("after_member_set_sha256")
+            or not isinstance(before_hash, str)
+            or not isinstance(after_hash, str)
         ):
             continue
         if any(
@@ -1097,23 +1068,82 @@ def _accepted_activation_component_divergence(
         if (
             not additions
             or len(additions) != len(deletions)
-            or additions != missing_components
-            or deletions != unexpected_components
             or not set(additions).issubset(holdings_tickers)
             or set(deletions) & holdings_tickers
         ):
             continue
-        return {
-            "mode": COMPONENT_DIVERGENCE_MODE,
-            "reconciliation_basis": COMPONENT_RECONCILIATION_BASIS,
+        # Each accepted activation's own before/after set hashes were already
+        # compare-and-set verified at the moment it was atomically committed;
+        # chaining trusts that existing, independent proof per hop and only
+        # links hops whose hashes actually connect.
+        hops_by_after_hash[after_hash] = {
             "activation_id": str(row["activation_id"]),
-            "effective_date": effective.isoformat(),
-            "holdings_as_of": holdings_as_of.isoformat(),
+            "before_hash": before_hash,
             "additions": additions,
             "deletions": deletions,
-            "lag_days": (target - effective).days,
+            "effective_date": effective,
+            "holdings_as_of": holdings_as_of,
         }
-    return None
+
+    reviewed_hash = _canonical_list_sha256(reviewed_tickers)
+    component_hash = _canonical_list_sha256(component_tickers)
+    chain: list[dict[str, object]] = []
+    current_hash = reviewed_hash
+    for _ in range(min(len(hops_by_after_hash), _MAX_COMPONENT_DIVERGENCE_CHAIN_HOPS) + 1):
+        if current_hash == component_hash:
+            break
+        hop = hops_by_after_hash.get(current_hash)
+        if hop is None:
+            return None
+        chain.append(hop)
+        current_hash = hop["before_hash"]
+    else:
+        return None
+    if current_hash != component_hash or not chain:
+        return None
+
+    # Hash linkage alone already proves the chain reconstructs reviewed_tickers
+    # exactly from component_tickers, but a ticker added by one hop and removed
+    # by a later one nets to no visible difference at all, so a naive union of
+    # every hop's additions/deletions would misreport it. Simulate the chain
+    # forward at the ticker level too, both as independent defense-in-depth on
+    # top of the hash check and to compute the correct net delta.
+    earliest_hop = min(chain, key=lambda hop: hop["effective_date"])
+    latest_hop = max(chain, key=lambda hop: hop["holdings_as_of"])
+    chronological = list(reversed(chain))
+    simulated = set(component_tickers)
+    for hop in chronological:
+        deletions = set(hop["deletions"])
+        additions = set(hop["additions"])
+        if not deletions.issubset(simulated) or additions & simulated:
+            return None
+        simulated = (simulated - deletions) | additions
+    if simulated != reviewed_tickers:
+        return None
+    chain_additions = sorted(reviewed_tickers - component_tickers)
+    chain_deletions = sorted(component_tickers - reviewed_tickers)
+    if chain_additions != missing_components or chain_deletions != unexpected_components:
+        return None
+    return {
+        "mode": COMPONENT_DIVERGENCE_MODE,
+        "reconciliation_basis": COMPONENT_RECONCILIATION_BASIS,
+        "activation_id": latest_hop["activation_id"],
+        "effective_date": earliest_hop["effective_date"].isoformat(),
+        "holdings_as_of": latest_hop["holdings_as_of"].isoformat(),
+        "additions": chain_additions,
+        "deletions": chain_deletions,
+        "lag_days": (target - earliest_hop["effective_date"]).days,
+        "chain": [
+            {
+                "activation_id": hop["activation_id"],
+                "additions": hop["additions"],
+                "deletions": hop["deletions"],
+                "effective_date": hop["effective_date"].isoformat(),
+                "holdings_as_of": hop["holdings_as_of"].isoformat(),
+            }
+            for hop in chronological
+        ],
+    }
 
 
 def _reviewed_lineage_ciks(

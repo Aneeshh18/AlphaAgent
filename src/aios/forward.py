@@ -212,9 +212,7 @@ def _replace_drifted_forward_trial_locked(
     if archive_path.exists():
         raise ValueError(f"forward trial archive already exists: {archive_path}")
 
-    staged_path = destination.with_name(
-        f".{destination.name}.{uuid4().hex}.replacement"
-    )
+    staged_path = destination.with_name(f".{destination.name}.{uuid4().hex}.replacement")
     create_forward_trial(
         root,
         staged_path,
@@ -432,9 +430,7 @@ def _base_issues(
     else:
         expected = payload.get("frozen_configuration", {})
         current = {
-            "transaction_costs": account.payload.get("portfolio", {}).get(
-                "transaction_costs"
-            ),
+            "transaction_costs": account.payload.get("portfolio", {}).get("transaction_costs"),
             "tax_policy": account.payload.get("portfolio", {}).get("tax_policy"),
         }
         for key, value in current.items():
@@ -444,9 +440,7 @@ def _base_issues(
     for record in payload.get("proposals", []):
         proposal_path = root / str(record.get("path", ""))
         try:
-            proposal = read_paper_document(
-                proposal_path, expected_kind=PROPOSAL_DOCUMENT_KIND
-            )
+            proposal = read_paper_document(proposal_path, expected_kind=PROPOSAL_DOCUMENT_KIND)
         except ValueError as exc:
             issues.append(str(exc))
             continue
@@ -457,8 +451,7 @@ def _base_issues(
 
 def _unregistered_proposal_issues(root: Path, payload: dict[str, Any]) -> list[str]:
     registered = {
-        (row.get("proposal_id"), row.get("payload_sha256"))
-        for row in payload.get("proposals", [])
+        (row.get("proposal_id"), row.get("payload_sha256")) for row in payload.get("proposals", [])
     }
     frozen_at = datetime.fromisoformat(str(payload["frozen_at"]).replace("Z", "+00:00"))
     issues: list[str] = []
@@ -487,9 +480,7 @@ def _unregistered_proposal_issues(root: Path, payload: dict[str, Any]) -> list[s
     return issues
 
 
-def _validate_proposal_configuration(
-    trial: dict[str, Any], proposal: dict[str, Any]
-) -> None:
+def _validate_proposal_configuration(trial: dict[str, Any], proposal: dict[str, Any]) -> None:
     for key in ("account_id", "market", "universe_id", "strategy"):
         if proposal.get(key) != trial.get(key):
             raise ValueError(f"proposal changed frozen {key.replace('_', ' ')}")
@@ -519,9 +510,7 @@ def _proposal_configuration(account: dict[str, Any], proposal: dict[str, Any]) -
     }
 
 
-def _proposal_record(
-    root: Path, path: Path, proposal: Any
-) -> dict[str, Any]:
+def _proposal_record(root: Path, path: Path, proposal: Any) -> dict[str, Any]:
     resolved = Path(path).resolve()
     try:
         stored_path = resolved.relative_to(root).as_posix()
@@ -552,8 +541,7 @@ def _require_forward_trial_unchanged(expected: ForwardTrialDocument) -> None:
     current = read_forward_trial(expected.path)
     if not hmac.compare_digest(current.payload_sha256, expected.payload_sha256):
         raise ValueError(
-            "forward trial changed while this update was in progress; "
-            "retry from fresh evidence"
+            "forward trial changed while this update was in progress; retry from fresh evidence"
         )
 
 

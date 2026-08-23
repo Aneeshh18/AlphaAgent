@@ -388,14 +388,10 @@ class PortfolioBook:
                     gross_exposure=float(raw["gross_exposure"]),
                     position_count=int(raw["position_count"]),
                     daily_return=(
-                        float(raw["daily_return"])
-                        if raw.get("daily_return") is not None
-                        else None
+                        float(raw["daily_return"]) if raw.get("daily_return") is not None else None
                     ),
                     drawdown=float(raw["drawdown"]),
-                    cumulative_transaction_costs=float(
-                        raw["cumulative_transaction_costs"]
-                    ),
+                    cumulative_transaction_costs=float(raw["cumulative_transaction_costs"]),
                     accrued_taxes=float(raw["accrued_taxes"]),
                     stale_tickers=tuple(str(value) for value in raw.get("stale_tickers", [])),
                 )
@@ -447,9 +443,7 @@ class PortfolioBook:
                         raise _PortfolioDataError(f"{ticker}:split_adjustment_basis_unknown")
             for session_date in calendar_dates:
                 rows_for_date = {
-                    key: rows[session_date]
-                    for key, rows in paths.items()
-                    if session_date in rows
+                    key: rows[session_date] for key, rows in paths.items() if session_date in rows
                 }
                 self._apply_conversions(session_date, conversions, rows_for_date)
                 self._apply_session_rows(session_date, rows_for_date)
@@ -615,9 +609,7 @@ class PortfolioBook:
         """Add reviewed successor paths needed by mid-period conversions."""
         by_key = {security.key: security for security in securities}
         frontier = {
-            security.security_id
-            for security in securities
-            if security.security_id is not None
+            security.security_id for security in securities if security.security_id is not None
         }
         resolved: list[_ResolvedConversion] = []
         visited: set[str] = set()
@@ -630,9 +622,7 @@ class PortfolioBook:
                     continue
                 visited.add(source_security_id)
                 if source_security_id not in by_key:
-                    raise _PortfolioDataError(
-                        f"conversion_source_not_loaded:{source_security_id}"
-                    )
+                    raise _PortfolioDataError(f"conversion_source_not_loaded:{source_security_id}")
                 effective_date = row["effective_date"]
                 target_security_id = str(row["target_security_id"])
                 target_ticker = self.store.ticker_for_security_id(
@@ -758,15 +748,10 @@ class PortfolioBook:
                     f"{targets[event.source_key].ticker}:{event.effective_date}"
                 )
             if event.effective_date not in calendar_set:
+                missing.append(f"conversion_off_calendar:{event.source_key}:{event.effective_date}")
+            if not self._valid_close(paths.get(event.target.key, {}).get(event.effective_date)):
                 missing.append(
-                    f"conversion_off_calendar:{event.source_key}:{event.effective_date}"
-                )
-            if not self._valid_close(
-                paths.get(event.target.key, {}).get(event.effective_date)
-            ):
-                missing.append(
-                    "conversion_target_price_missing:"
-                    f"{event.target.ticker}:{event.effective_date}"
+                    f"conversion_target_price_missing:{event.target.ticker}:{event.effective_date}"
                 )
 
         required_at_entry = self._keys_after_conversions(

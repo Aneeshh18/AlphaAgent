@@ -26,6 +26,7 @@ from aios.ingest.edgar import (
     COMPANYFACTS_PARSER_VERSION,
     COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
     canonical_sec_fundamental_row_sha256,
+    extract_fundamentals,
     replay_sec_companyfacts_response,
 )
 from aios.raw_snapshots import canonical_parsed_rows_sha256
@@ -125,6 +126,49 @@ def _cross_concept_revenue_payload() -> bytes:
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
+
+
+def test_fresh_active_parser_extract_proves_predecessor_only_removed_keys(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "aios.ingest.edgar.fetch_submissions",
+        lambda *_args, **_kwargs: {
+            "cik": _CIK,
+            "name": "Example Corp",
+            "exchanges": [],
+        },
+    )
+
+    rows, metadata = replay_sec_companyfacts_response(
+        _conflicting_payload(),
+        parser_version=COMPANYFACTS_NEXT_PARSER_VERSION,
+    )
+    extracted, extract_metadata = extract_fundamentals(
+        _TICKER,
+        _CIK,
+        facts_payload=json.loads(_conflicting_payload()),
+        companyfacts_parser_version=COMPANYFACTS_NEXT_PARSER_VERSION,
+        companyfacts_predecessor_parser_version=COMPANYFACTS_PARSER_VERSION,
+    )
+
+    assert len(extracted) == len(rows)
+    assert (
+        extract_metadata["rows_rejected_storage_conflict"]
+        == metadata["rows_rejected_storage_conflict"]
+    )
+    assert extract_metadata["parser_replacement_evidence"] == {
+        "source_parser_version": COMPANYFACTS_PARSER_VERSION,
+        "target_parser_version": COMPANYFACTS_NEXT_PARSER_VERSION,
+        "policy_removed_storage_keys": [
+            {
+                "ticker": _TICKER,
+                "period_end": "2024-12-31",
+                "as_of_date": "2026-01-15",
+                "metric": "revenue",
+            }
+        ],
+    }
 
 
 def _install_payload(root: Path, payload: bytes) -> dict[str, Any]:
@@ -292,6 +336,80 @@ def _seed_issuer(store: Store, root: Path, *, payload: bytes) -> None:
     )
 
 
+def _record_routine_v3_refresh(store: Store, root: Path, *, payload: bytes) -> None:
+    payload_record = _install_payload(root, payload)
+    rows, metadata = replay_sec_companyfacts_response(
+        payload,
+        parser_version=COMPANYFACTS_NEXT_PARSER_VERSION,
+    )
+    rowset_sha256 = canonical_parsed_rows_sha256(rows)
+    run_id = "routine-v3-refresh"
+    snapshot_id = "routine-v3-refresh-snapshot"
+    observed_at = "2026-08-09T10:00:00"
+    store.record_raw_snapshot(
+        payload=payload_record,
+        snapshot={
+            "snapshot_id": snapshot_id,
+            "provider": "sec-edgar",
+            "dataset": "companyfacts",
+            "artifact_kind": "exact_response",
+            "requested_at": observed_at,
+            "received_at": observed_at,
+            "http_status": 200,
+            "content_type": "application/json",
+            "request_fingerprint": hashlib.sha256(b"routine-v3-request").hexdigest(),
+            "payload_sha256": payload_record["payload_sha256"],
+            "adapter_name": "sec-http",
+            "adapter_version": "1",
+            "parser_version": COMPANYFACTS_NEXT_PARSER_VERSION,
+            "parsed_row_count": len(rows),
+            "parsed_rows_sha256": rowset_sha256,
+            "parsed_rows_rejected": metadata["rows_rejected"],
+            "parsed_rejection_codes": canonical_rejection_codes(metadata["rejection_codes"]),
+        },
+        ingest_run_id=run_id,
+        role="companyfacts",
+    )
+    store.record_ingest(
+        source="edgar:issuer-cik-history",
+        table_name="fundamentals",
+        rows_inserted=len(rows),
+        rows_rejected=metadata["rows_rejected"],
+        started_at=datetime.fromisoformat(observed_at),
+        finished_at=datetime.fromisoformat(observed_at),
+        status="warning" if metadata["rows_rejected"] else "success",
+        error=("withheld reviewed parser rows" if metadata["rows_rejected"] else None),
+        run_id=run_id,
+        subject_type="issuer",
+        subject_id=_ISSUER_ID,
+        rejection_codes=metadata["rejection_codes"],
+    )
+    store.upsert_fundamentals(
+        [
+            {
+                "ticker": _TICKER,
+                "issuer_id": _ISSUER_ID,
+                "security_id": "security:exm",
+                "ingest_run_id": run_id,
+                "source_snapshot_id": snapshot_id,
+                "source_rowset_sha256": rowset_sha256,
+                "source_row_sha256": canonical_sec_fundamental_row_sha256(row),
+                "source_fact_locator": row.get("source_fact_locator"),
+                "period_end": row["period_end"],
+                "as_of_date": row["as_of_date"],
+                "fiscal_period": row.get("fiscal_period"),
+                "statement": row.get("statement"),
+                "metric": row["metric"],
+                "value": row.get("value"),
+                "quarter_value": row.get("quarter_value"),
+                "unit": row.get("unit") or "USD",
+                "source": row.get("source") or "edgar",
+            }
+            for row in rows
+        ]
+    )
+
+
 def _prepare(root: Path, database: Path, *, actor: str = "operator-1") -> Any:
     return prepare_companyfacts_v3_activation(
         project_root=root,
@@ -394,8 +512,7 @@ def test_activation_upserts_and_tombstones_a_conflicting_key(tmp_path: Path) -> 
         assert str(live[0]["period_end"]) == "2025-12-31"
 
         tombstones = reopened.query(
-            "SELECT COUNT(*) AS n FROM fundamental_versions "
-            "WHERE issuer_id = ? AND is_deleted",
+            "SELECT COUNT(*) AS n FROM fundamental_versions WHERE issuer_id = ? AND is_deleted",
             (_ISSUER_ID,),
         )
         assert tombstones[0]["n"] == 1
@@ -546,6 +663,16 @@ def test_v4_activation_restores_revenue_by_reviewed_concept_precedence(
         confirm=True,
     )
     assert v3_result.counts["removed"] == 1
+
+    routine_store = Store(database)
+    try:
+        _record_routine_v3_refresh(
+            routine_store,
+            tmp_path,
+            payload=_cross_concept_revenue_payload(),
+        )
+    finally:
+        routine_store.close()
 
     reviewed_store = Store(database, read_only=True)
     try:

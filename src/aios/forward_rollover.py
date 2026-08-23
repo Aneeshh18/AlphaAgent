@@ -283,8 +283,7 @@ def read_forward_rollover_plan(
         payload.get("plan_schema_version") != ROLLOVER_PLAN_SCHEMA_VERSION
         or payload.get("operation") != "prospective_forward_rollover"
         or not isinstance(activation_contract, dict)
-        or activation_contract.get("available_in_this_build")
-        is not expected_availability
+        or activation_contract.get("available_in_this_build") is not expected_availability
         or activation_contract.get("persisted_plan_artifact_required") is not True
     ):
         raise ValueError("rollover plan payload is invalid")
@@ -633,9 +632,7 @@ def preview_forward_rollover(
         "transaction": {
             "active_trial_path": _relative_path(root, trial_file),
             "staged_trial_path": _relative_path(root, staged_trial_path),
-            "future_journal_path": (
-                Path("data/paper/rollovers") / rollover_key
-            ).as_posix(),
+            "future_journal_path": (Path("data/paper/rollovers") / rollover_key).as_posix(),
             "journal_document_kind": ROLLOVER_ATTEMPT_DOCUMENT_KIND,
             "verified_backup_required": True,
             "archive_before_activation": True,
@@ -1335,11 +1332,7 @@ def _require_plan_sources_unchanged(root: Path, plan: dict[str, Any]) -> None:
             predecessor.get("proposal_file_sha256"),
         ),
     ):
-        if (
-            not isinstance(path_value, str)
-            or not path_value
-            or not _is_sha256(digest)
-        ):
+        if not isinstance(path_value, str) or not path_value or not _is_sha256(digest):
             raise ValueError("rollover plan source evidence is invalid")
         source = _governed_project_file(root, Path(path_value), label=label)
         _require_file_unchanged(root, source, str(digest), label=label)

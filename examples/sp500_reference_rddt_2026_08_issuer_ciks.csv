@@ -1,0 +1,2 @@
+issuer_id,canonical_name,canonical_ticker,cik,effective_start,effective_end,verified_date,source
+aios:issuer:sec:0001713445,"Reddit, Inc.",RDDT,0001713445,2026-08-18,2026-08-20,2026-08-19,https://data.sec.gov/submissions/CIK0001713445.json

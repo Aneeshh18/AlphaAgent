@@ -53,9 +53,7 @@ ASSIGNMENT_COLUMNS = (
 )
 TRANSITION_STATUS = {
     "ticker_change": "verified_ticker_change",
-    "surviving_security_ticker_change": (
-        "verified_surviving_security_ticker_change"
-    ),
+    "surviving_security_ticker_change": ("verified_surviving_security_ticker_change"),
 }
 SECURITY_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]*$")
 
@@ -102,18 +100,12 @@ def load_security_transitions_csv(
                 )
             security_id = row["security_id"]
             if not SECURITY_ID_PATTERN.fullmatch(security_id):
-                raise ValueError(
-                    f"security transition row {row_number}: invalid security_id"
-                )
+                raise ValueError(f"security transition row {row_number}: invalid security_id")
             from_ticker = row["from_ticker"].upper()
             to_ticker = row["to_ticker"].upper()
             if not from_ticker or not to_ticker or from_ticker == to_ticker:
-                raise ValueError(
-                    f"security transition row {row_number}: tickers must be distinct"
-                )
-            effective_date = _parse_date(
-                row["effective_date"], "effective_date", row_number
-            )
+                raise ValueError(f"security transition row {row_number}: tickers must be distinct")
+            effective_date = _parse_date(row["effective_date"], "effective_date", row_number)
             known_date = _parse_date(row["known_date"], "known_date", row_number)
             if known_date > effective_date:
                 raise ValueError(
@@ -133,9 +125,7 @@ def load_security_transitions_csv(
                 )
             key = (row_universe, from_ticker, to_ticker, effective_date)
             if key in seen:
-                raise ValueError(
-                    f"security transition row {row_number}: duplicate transition"
-                )
+                raise ValueError(f"security transition row {row_number}: duplicate transition")
             seen.add(key)
             for ticker in (from_ticker, to_ticker):
                 ticker_key = (row_universe, ticker)
@@ -234,11 +224,7 @@ def write_security_identity_csv(path: str | Path, rows: list[dict]) -> None:
             {
                 **row,
                 "effective_start": row["effective_start"].isoformat(),
-                "effective_end": (
-                    row["effective_end"].isoformat()
-                    if row["effective_end"]
-                    else ""
-                ),
+                "effective_end": (row["effective_end"].isoformat() if row["effective_end"] else ""),
                 "known_date": row["known_date"].isoformat(),
             }
         )
@@ -260,9 +246,7 @@ def load_security_identity_csv(path: str | Path) -> list[dict]:
         seen: set[tuple[str, str, date]] = set()
         for row_number, raw in enumerate(reader, start=2):
             row = _normalize_csv_row(raw, row_number, "security identity")
-            effective_start = _parse_date(
-                row["effective_start"], "effective_start", row_number
-            )
+            effective_start = _parse_date(row["effective_start"], "effective_start", row_number)
             effective_end = (
                 _parse_date(row["effective_end"], "effective_end", row_number)
                 if row["effective_end"]
@@ -270,28 +254,16 @@ def load_security_identity_csv(path: str | Path) -> list[dict]:
             )
             known_date = _parse_date(row["known_date"], "known_date", row_number)
             if known_date > effective_start:
-                raise ValueError(
-                    f"security identity row {row_number}: known_date follows start"
-                )
+                raise ValueError(f"security identity row {row_number}: known_date follows start")
             if effective_end is not None and effective_end <= effective_start:
-                raise ValueError(
-                    f"security identity row {row_number}: end must follow start"
-                )
+                raise ValueError(f"security identity row {row_number}: end must follow start")
             if not SECURITY_ID_PATTERN.fullmatch(row["security_id"]):
-                raise ValueError(
-                    f"security identity row {row_number}: invalid security_id"
-                )
-            if row["identity_status"] not in set(TRANSITION_STATUS.values()) | {
-                "bounded_ticker"
-            }:
-                raise ValueError(
-                    f"security identity row {row_number}: unsupported identity_status"
-                )
+                raise ValueError(f"security identity row {row_number}: invalid security_id")
+            if row["identity_status"] not in set(TRANSITION_STATUS.values()) | {"bounded_ticker"}:
+                raise ValueError(f"security identity row {row_number}: unsupported identity_status")
             key = (row["universe_id"], row["ticker"].upper(), effective_start)
             if key in seen:
-                raise ValueError(
-                    f"security identity row {row_number}: duplicate assignment"
-                )
+                raise ValueError(f"security identity row {row_number}: duplicate assignment")
             seen.add(key)
             rows.append(
                 {
@@ -401,9 +373,7 @@ def _validate_assignment_overlaps(rows: list[dict]) -> None:
         previous_end: date | None = None
         for index, row in enumerate(ordered):
             if index and (previous_end is None or row["effective_start"] < previous_end):
-                raise ValueError(
-                    f"overlapping ticker assignments for {universe_id}:{security_id}"
-                )
+                raise ValueError(f"overlapping ticker assignments for {universe_id}:{security_id}")
             previous_end = row["effective_end"]
 
 
@@ -437,14 +407,10 @@ def _validate_columns(
     columns = set(fields)
     missing = required - columns
     if missing:
-        raise ValueError(
-            f"{label} CSV is missing required columns: {', '.join(sorted(missing))}"
-        )
+        raise ValueError(f"{label} CSV is missing required columns: {', '.join(sorted(missing))}")
     unknown = columns - required - optional
     if unknown:
-        raise ValueError(
-            f"{label} CSV has unsupported columns: {', '.join(sorted(unknown))}"
-        )
+        raise ValueError(f"{label} CSV has unsupported columns: {', '.join(sorted(unknown))}")
 
 
 def _normalize_csv_row(
@@ -454,7 +420,4 @@ def _normalize_csv_row(
 ) -> dict[str, str]:
     if None in raw:
         raise ValueError(f"{label} CSV row {row_number} has extra fields")
-    return {
-        str(key).strip().lower(): str(value or "").strip()
-        for key, value in raw.items()
-    }
+    return {str(key).strip().lower(): str(value or "").strip() for key, value in raw.items()}

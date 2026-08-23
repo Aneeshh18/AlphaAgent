@@ -557,12 +557,23 @@ def _unresolved(
 def _unresolved_anomaly_cases(
     operations: Mapping[str, Any] | None,
 ) -> list[Mapping[str, Any]]:
+    """Cases that still require owner attention before a prospective decision.
+
+    Excludes both resolved and deferred cases. A deferred case has already
+    been reviewed by an owner and recorded with a reason it cannot be
+    corrected from evidence right now (for example, an issuer's own SEC
+    filing carries an internally implausible figure with no available
+    replacement value) plus a required future review date; it stays tracked
+    everywhere else (anomaly_case_summary, `aios anomalies`, the dashboard),
+    but it does not block operations the same way a never-reviewed
+    open/acknowledged case does. See OPEN_DECISIONS.md 3.4.
+    """
     if not isinstance(operations, Mapping):
         return []
     cases = [
         row
         for row in operations.get("anomaly_cases", ())
-        if isinstance(row, Mapping) and row.get("state") != "resolved"
+        if isinstance(row, Mapping) and row.get("state") not in ("resolved", "deferred")
     ]
     severity_rank = {
         "critical": 0,
@@ -628,19 +639,18 @@ def _operations_state(
     anomaly_count = _exact_summary_count(
         operations,
         "anomaly_case_summary",
-        "unresolved",
+        "blocking_unresolved",
         fallback=len(anomaly_cases),
     )
     critical_anomaly_count = _exact_summary_count(
         operations,
         "anomaly_case_summary",
-        "critical_unresolved",
+        "critical_blocking_unresolved",
         fallback=len(critical_cases),
     )
     notification_route = operations.get("notification_route")
     route_enabled = (
-        isinstance(notification_route, Mapping)
-        and notification_route.get("state") == "enabled"
+        isinstance(notification_route, Mapping) and notification_route.get("state") == "enabled"
     )
     dead_letters = (
         _exact_summary_count(
@@ -836,9 +846,7 @@ def _next_action(
             operations_evidence,
             "incident_summary",
             "critical_operational_blocking",
-            fallback=sum(
-                row.get("severity") == "critical" for row in incidents
-            ),
+            fallback=sum(row.get("severity") == "critical" for row in incidents),
         )
         if isinstance(operations_evidence, Mapping)
         else 0
@@ -847,10 +855,8 @@ def _next_action(
         _exact_summary_count(
             operations_evidence,
             "anomaly_case_summary",
-            "critical_unresolved",
-            fallback=sum(
-                row.get("severity") == "critical" for row in anomaly_cases
-            ),
+            "critical_blocking_unresolved",
+            fallback=sum(row.get("severity") == "critical" for row in anomaly_cases),
         )
         if isinstance(operations_evidence, Mapping)
         else 0
@@ -869,7 +875,7 @@ def _next_action(
         _exact_summary_count(
             operations_evidence,
             "anomaly_case_summary",
-            "unresolved",
+            "blocking_unresolved",
             fallback=len(anomaly_cases),
         )
         if isinstance(operations_evidence, Mapping)
@@ -1093,8 +1099,7 @@ def _next_action(
             kind="command",
             title="Review failed notification delivery",
             detail=(
-                f"{enabled_dead_letters} enabled-route notification(s) "
-                "exhausted retry policy."
+                f"{enabled_dead_letters} enabled-route notification(s) exhausted retry policy."
             ),
             destination="system",
             tone="warning",
@@ -1236,8 +1241,13 @@ def assess_operator_preflight(
     proposal_path: Path | None = None,
     review_paper: bool = False,
     now: datetime | None = None,
+    operations_evidence: Mapping[str, Any] | None = None,
 ) -> OperatorPreflight:
-    """Load one live snapshot through read-only governed adapters."""
+    """Load one live snapshot through read-only governed adapters.
+
+    A caller performing a guarded mutation may supply the exact read-only
+    operations evidence that must be classified with the other gates.
+    """
 
     from aios.config import settings
     from aios.forward import require_registered_forward_proposal
@@ -1307,7 +1317,11 @@ def assess_operator_preflight(
     operations_path = settings.operations_db_path
     if not operations_path.is_absolute():
         operations_path = root / operations_path
-    operations = load_operations_evidence_read_only(operations_path)
+    operations = (
+        load_operations_evidence_read_only(operations_path)
+        if operations_evidence is None
+        else operations_evidence
+    )
     return build_operator_preflight(
         readiness,
         monitor,

@@ -157,6 +157,7 @@ def test_missing_receipt_table_after_marker_fails_before_recreation(tmp_path: Pa
     finally:
         read_only.close()
 
+
 def test_full_column_table_without_constraints_fails_closed(tmp_path: Path) -> None:
     database = tmp_path / "weak.duckdb"
     store = Store(database)

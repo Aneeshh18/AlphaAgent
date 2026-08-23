@@ -129,9 +129,7 @@ def _accepted_v3_runs_many(
         if not isinstance(receipt_issuer_ids, list):
             continue
         run_id = str(row["activation_run_id"])
-        for issuer_id in requested.intersection(
-            str(value) for value in receipt_issuer_ids
-        ):
+        for issuer_id in requested.intersection(str(value) for value in receipt_issuer_ids):
             runs[issuer_id].add(run_id)
     return runs
 
@@ -160,9 +158,24 @@ def _lineage_matches_v3(
     v3_rows: list[dict[str, Any]],
     v3_hash: str,
     accepted_v3_runs: set[str],
+    source_parser_version: str,
 ) -> bool:
     v2_by_key = {_storage_key(row): row for row in v2_rows}
     v3_by_key = {_storage_key(row): row for row in v3_rows}
+    if source_parser_version == COMPANYFACTS_NEXT_PARSER_VERSION:
+        evidence_run_id = str(evidence["run_id"])
+        evidence_snapshot_id = str(evidence["snapshot_id"])
+        return all(
+            str(row.get("source_snapshot_id") or "") == evidence_snapshot_id
+            and str(row.get("source_rowset_sha256") or "") == v3_hash
+            and str(row.get("ingest_run_id") or "") == evidence_run_id
+            and (expected := v3_by_key.get(_storage_key(row))) is not None
+            and str(row.get("source_row_sha256") or "")
+            == canonical_sec_fundamental_row_sha256(expected)
+            for row in live_rows
+        )
+    if source_parser_version != COMPANYFACTS_PARSER_VERSION:
+        return False
     for row in live_rows:
         key = _storage_key(row)
         rowset_hash = str(row.get("source_rowset_sha256") or "")
@@ -217,7 +230,12 @@ def _review_issuer(
     if evidence is None:
         result["reasons"] = ["no_scoped_source_evidence"]
         return result
-    source_reasons = _source_gate_reasons(evidence)
+    source_reasons = _source_gate_reasons(
+        evidence,
+        allowed_parser_versions=frozenset(
+            {COMPANYFACTS_PARSER_VERSION, COMPANYFACTS_NEXT_PARSER_VERSION}
+        ),
+    )
     if source_reasons:
         result["reasons"] = source_reasons
         return result
@@ -254,9 +272,12 @@ def _review_issuer(
     v2_hash = canonical_parsed_rows_sha256(v2_rows)
     v3_hash = canonical_parsed_rows_sha256(v3_rows)
     v4_hash = canonical_parsed_rows_sha256(v4_rows)
+    source_parser_version = str(evidence["parser_version"])
+    source_rows = v3_rows if source_parser_version == COMPANYFACTS_NEXT_PARSER_VERSION else v2_rows
+    source_hash = v3_hash if source_parser_version == COMPANYFACTS_NEXT_PARSER_VERSION else v2_hash
     if (
-        len(v2_rows) != int(evidence["parsed_row_count"])
-        or v2_hash != evidence["parsed_rows_sha256"]
+        len(source_rows) != int(evidence["parsed_row_count"])
+        or source_hash != evidence["parsed_rows_sha256"]
     ):
         result["reasons"] = ["source_replay_mismatch"]
         return result
@@ -298,6 +319,7 @@ def _review_issuer(
         v3_rows=v3_rows,
         v3_hash=v3_hash,
         accepted_v3_runs=accepted_runs,
+        source_parser_version=source_parser_version,
     ):
         result["reasons"] = ["unlineaged_current_relation"]
         return result
@@ -571,8 +593,7 @@ def _read_activation_plan(path: Path, expected_sha256: str) -> dict[str, Any]:
         or payload.get("schema_version") != ACTIVATION_SCHEMA_VERSION
         or payload.get("policy_version") != ACTIVATION_POLICY_VERSION
         or payload.get("source_parser_version") != COMPANYFACTS_NEXT_PARSER_VERSION
-        or payload.get("target_parser_version")
-        != COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION
+        or payload.get("target_parser_version") != COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION
         or stored != expected_sha256
         or _content_sha256(unhashed) != expected_sha256
     ):

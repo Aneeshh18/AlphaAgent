@@ -74,6 +74,15 @@ def test_health_blocks_when_frozen_forward_policy_drifted(tmp_path, monkeypatch)
     assert [alert.code for alert in emitted] == ["forward_policy_drift"]
     assert scopes == [{"read_only": True}]
 
+    emitted.clear()
+    scopes.clear()
+    research_result = CliRunner().invoke(cli.app, ["health", "--research-only"])
+
+    assert research_result.exit_code == 0
+    assert "RESEARCH READY — forward paper execution is blocked" in research_result.output
+    assert [alert.code for alert in emitted] == ["forward_policy_drift"]
+    assert scopes == [{"read_only": True}]
+
 
 def test_health_labels_a_blocked_readiness_date_as_a_candidate(tmp_path, monkeypatch) -> None:
     readiness = SimpleNamespace(
@@ -111,6 +120,9 @@ def test_health_labels_a_blocked_readiness_date_as_a_candidate(tmp_path, monkeyp
     assert "Blocked decision-date candidate: 2026-07-27" in result.output
     assert "Certified decision date" not in result.output
     assert "BLOCKED — do not create or record a paper proposal" in result.output
+
+    research_result = CliRunner().invoke(cli.app, ["health", "--research-only"])
+    assert research_result.exit_code == 1
 
 
 def test_health_report_only_does_not_mutate_incident_lifecycle(

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY
@@ -168,3 +168,48 @@ def test_companyfacts_v3_plan_fails_closed_without_activation(
     assert payload["status"] == "withheld"
     assert payload["error"] == "source proof mismatch"
     assert payload["safety"]["activation"] is False
+
+
+def test_companyfacts_v4_plan_json_serializes_dated_review_evidence(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    review = SimpleNamespace(
+        plan_sha256="b" * 64,
+        plan={
+            "generated_at": datetime(2026, 8, 17, 12, 30, tzinfo=UTC),
+            "summary": {"eligible_issuers": 1, "ineligible_issuers": 0},
+        },
+    )
+    monkeypatch.setattr(cli, "settings", SimpleNamespace(project_root=tmp_path))
+    monkeypatch.setattr(
+        cli,
+        "store_scope",
+        lambda **_kwargs: nullcontext(object()),
+    )
+    monkeypatch.setattr(
+        "aios.companyfacts_v4_activation.preview_companyfacts_v4_replay",
+        lambda *_args, **_kwargs: review,
+    )
+    monkeypatch.setattr(
+        "aios.companyfacts_v4_activation.persist_companyfacts_v4_plan",
+        lambda *_args, **_kwargs: pytest.fail("preview must not publish"),
+    )
+
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "companyfacts-v4-plan",
+            "--as-of",
+            "2026-08-17",
+            "--issuer-id",
+            "issuer-a",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["status"] == "preview"
+    assert payload["plan"]["generated_at"] == "2026-08-17T12:30:00+00:00"
+    assert payload["safety"]["database_mutation"] is False

@@ -60,62 +60,45 @@ def load_liquidation_extension_csv(path: str | Path) -> list[dict]:
                 details.append(f"missing {', '.join(sorted(missing))}")
             if unknown:
                 details.append(f"unsupported {', '.join(sorted(unknown))}")
-            raise ValueError(
-                f"liquidation extension CSV columns invalid: {'; '.join(details)}"
-            )
+            raise ValueError(f"liquidation extension CSV columns invalid: {'; '.join(details)}")
         output: list[dict] = []
         seen: set[str] = set()
         for row_number, raw in enumerate(reader, start=2):
             if None in raw:
                 raise ValueError(f"liquidation extension row {row_number} has extra fields")
-            row = {
-                str(key).strip().lower(): str(value or "").strip()
-                for key, value in raw.items()
-            }
+            row = {str(key).strip().lower(): str(value or "").strip() for key, value in raw.items()}
             if not any(row.values()):
                 continue
             security_id = _required(row, "security_id", row_number)
             if not SECURITY_ID_PATTERN.fullmatch(security_id):
-                raise ValueError(
-                    f"liquidation extension row {row_number}: invalid security_id"
-                )
+                raise ValueError(f"liquidation extension row {row_number}: invalid security_id")
             if security_id in seen:
-                raise ValueError(
-                    f"liquidation extension row {row_number}: duplicate security_id"
-                )
+                raise ValueError(f"liquidation extension row {row_number}: duplicate security_id")
             seen.add(security_id)
             ticker = _required(row, "ticker", row_number).upper()
             if not TICKER_PATTERN.fullmatch(ticker):
                 raise ValueError(f"liquidation extension row {row_number}: invalid ticker")
             provider = _required(row, "provider", row_number).lower()
             if provider not in {"yfinance", "tiingo"}:
-                raise ValueError(
-                    f"liquidation extension row {row_number}: unsupported provider"
-                )
+                raise ValueError(f"liquidation extension row {row_number}: unsupported provider")
             start = _date(row, "data_start", row_number)
             end = _date(row, "data_end", row_number)
             if end <= start or (end - start).days > 45:
-                raise ValueError(
-                    f"liquidation extension row {row_number}: invalid bounded window"
-                )
+                raise ValueError(f"liquidation extension row {row_number}: invalid bounded window")
             verified_date = _date(row, "verified_date", row_number)
             if verified_date > date.today() or end > verified_date + timedelta(days=1):
                 raise ValueError(
                     f"liquidation extension row {row_number}: window exceeds review date"
                 )
             if row["purpose"] != PURPOSE:
-                raise ValueError(
-                    f"liquidation extension row {row_number}: unsupported purpose"
-                )
+                raise ValueError(f"liquidation extension row {row_number}: unsupported purpose")
             output.append(
                 {
                     "universe_id": _required(row, "universe_id", row_number),
                     "security_id": security_id,
                     "ticker": ticker,
                     "provider": provider,
-                    "provider_symbol": _required(
-                        row, "provider_symbol", row_number
-                    ).upper(),
+                    "provider_symbol": _required(row, "provider_symbol", row_number).upper(),
                     "data_start": start,
                     "data_end": end,
                     "verified_date": verified_date,
@@ -133,9 +116,7 @@ def ingest_liquidation_extension_csv(
     path: str | Path,
     *,
     store: Store | None = None,
-    fetcher: Callable[[str, str, str, str], list[dict[str, Any]]] = (
-        fetch_provider_prices
-    ),
+    fetcher: Callable[[str, str, str, str], list[dict[str, Any]]] = (fetch_provider_prices),
 ) -> dict[str, int]:
     """Fetch, session-check, hash, and atomically import reviewed extensions."""
     db = store or get_store()
@@ -158,15 +139,12 @@ def ingest_liquidation_extension_csv(
         if actual_dates != set(expected_sessions):
             missing = sorted(set(expected_sessions) - actual_dates)
             extra = sorted(actual_dates - set(expected_sessions))
-            detail = (
-                f"missing {missing[0]}" if missing else f"unexpected {extra[0]}"
-            )
+            detail = f"missing {missing[0]}" if missing else f"unexpected {extra[0]}"
             raise ValueError(
                 f"{manifest['ticker']} liquidation price history is incomplete: {detail}"
             )
         provenance_id = (
-            f"liquidation:{manifest['security_id']}:"
-            f"{start.isoformat()}:{end.isoformat()}"
+            f"liquidation:{manifest['security_id']}:{start.isoformat()}:{end.isoformat()}"
         )
         prices = [
             {
@@ -229,16 +207,12 @@ def _date(row: dict[str, str], field: str, row_number: int) -> date:
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise ValueError(
-            f"liquidation extension row {row_number}: invalid {field}"
-        ) from exc
+        raise ValueError(f"liquidation extension row {row_number}: invalid {field}") from exc
 
 
 def _https(row: dict[str, str], field: str, row_number: int) -> str:
     value = _required(row, field, row_number)
     parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError(
-            f"liquidation extension row {row_number}: {field} must be HTTPS"
-        )
+        raise ValueError(f"liquidation extension row {row_number}: {field} must be HTTPS")
     return value

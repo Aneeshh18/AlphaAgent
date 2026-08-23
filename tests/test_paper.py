@@ -169,8 +169,8 @@ def test_new_paper_accounts_have_unique_stable_identities(tmp_path) -> None:
         assert first.payload["account_id"].startswith("paper-account-")
         assert second.payload["account_id"].startswith("paper-account-")
         assert first.payload["account_id"] != second.payload["account_id"]
-        assert read_paper_document(first.path).payload["account_id"] == (
-            first.payload["account_id"]
+        assert (
+            read_paper_document(first.path).payload["account_id"] == (first.payload["account_id"])
         )
     finally:
         store.close()
@@ -209,9 +209,7 @@ def test_decision_date_stops_at_universe_boundary_but_valuation_can_advance(tmp_
             ]
         )
 
-        assert latest_reviewed_market_close(store, today=date(2026, 7, 23)) == date(
-            2026, 7, 22
-        )
+        assert latest_reviewed_market_close(store, today=date(2026, 7, 23)) == date(2026, 7, 22)
         assert latest_paper_decision_date(
             store,
             today=date(2026, 7, 23),
@@ -882,8 +880,7 @@ def test_paper_review_cli_prints_the_exact_confirmed_simulation_command(
     assert result.exit_code == 0
     normalized_output = " ".join(result.output.split())
     assert (
-        "aios paper-execute --proposal proposal.json --account account.json "
-        "--confirm-simulated"
+        "aios paper-execute --proposal proposal.json --account account.json --confirm-simulated"
     ) in normalized_output
 
 

@@ -333,11 +333,14 @@ def test_new_decision_scoped_store_sees_later_restatement(tmp_path):
             ]
         )
         first = DecisionScopedFactorStore(store, ["ALPHA"])
-        assert first.pit_factor_fundamentals(
-            "ALPHA",
-            "2024-12-31",
-            ["revenue"],
-        )[0]["value"] == 100
+        assert (
+            first.pit_factor_fundamentals(
+                "ALPHA",
+                "2024-12-31",
+                ["revenue"],
+            )[0]["value"]
+            == 100
+        )
 
         store.upsert_fundamentals(
             [
@@ -352,11 +355,14 @@ def test_new_decision_scoped_store_sees_later_restatement(tmp_path):
             ]
         )
         second = DecisionScopedFactorStore(store, ["ALPHA"])
-        assert second.pit_factor_fundamentals(
-            "ALPHA",
-            "2024-12-31",
-            ["revenue"],
-        )[0]["value"] == 110
+        assert (
+            second.pit_factor_fundamentals(
+                "ALPHA",
+                "2024-12-31",
+                ["revenue"],
+            )[0]["value"]
+            == 110
+        )
     finally:
         store.close()
 
@@ -412,18 +418,24 @@ def test_batch_temp_relations_are_cleaned_after_success_and_query_failure(
             ]
         )
 
-        assert store.pit_factor_fundamentals_batch(
-            ["ALPHA"],
-            "2024-12-31",
-            ["revenue"],
-        )["ALPHA"][0]["value"] == 100
-        assert store.query(
-            """
+        assert (
+            store.pit_factor_fundamentals_batch(
+                ["ALPHA"],
+                "2024-12-31",
+                ["revenue"],
+            )["ALPHA"][0]["value"]
+            == 100
+        )
+        assert (
+            store.query(
+                """
             SELECT view_name
             FROM duckdb_views()
             WHERE view_name LIKE '_tmp_factor_%'
             """
-        ) == []
+            )
+            == []
+        )
 
         original_query = store.query
 
@@ -441,12 +453,15 @@ def test_batch_temp_relations_are_cleaned_after_success_and_query_failure(
             )
         monkeypatch.setattr(store, "query", original_query)
 
-        assert store.query(
-            """
+        assert (
+            store.query(
+                """
             SELECT view_name
             FROM duckdb_views()
             WHERE view_name LIKE '_tmp_factor_%'
             """
-        ) == []
+            )
+            == []
+        )
     finally:
         store.close()

@@ -69,11 +69,7 @@ class _EvidenceStore:
     def issuer_id_for_security(self, security_id, as_of):
         assert as_of == date(2026, 7, 27)
         return next(
-            (
-                row["issuer_id"]
-                for row in self._members
-                if row["security_id"] == security_id
-            ),
+            (row["issuer_id"] for row in self._members if row["security_id"] == security_id),
             None,
         )
 
@@ -83,9 +79,7 @@ class _EvidenceStore:
     def sec_fundamental_lineage_rows(self, issuer_ids, as_of):
         assert set(issuer_ids) == set(self._references)
         assert as_of == date(2026, 7, 27)
-        return [
-            row for row in self._coverage if row.get("ingest_run_id") is not None
-        ]
+        return [row for row in self._coverage if row.get("ingest_run_id") is not None]
 
     def query(self, sql, params=None):
         if "anomaly_active_owner_context" in sql:
@@ -109,19 +103,14 @@ class _EvidenceStore:
             return [
                 row
                 for row in (self._successes or [])
-                if row.get("subject_type") == "issuer"
-                and row.get("subject_id") in issuer_ids
+                if row.get("subject_type") == "issuer" and row.get("subject_id") in issuer_ids
             ]
         if "FROM fundamentals" in sql and "source = 'edgar'" in sql:
             assert params is not None
             issuer_id = str(params[0])
             return self._legacy_rows.get(
                 issuer_id,
-                [
-                    row
-                    for row in self._coverage
-                    if row.get("issuer_id") == issuer_id
-                ],
+                [row for row in self._coverage if row.get("issuer_id") == issuer_id],
             )
         if "FROM ingest_log" in sql and "NULL AS subject_type" in sql:
             assert params is None
@@ -190,21 +179,19 @@ def test_sec_coverage_scan_builds_one_evidence_bound_case_per_missing_issuer(
         "broker_actions": 0,
     }
     assert scan.evidence["temporal_mode"] == "retrospective_review_no_backfill"
-    assert scan.evidence["source_boundary_policy"] == (
-        SEC_SOURCE_BOUNDARY_POLICY_V2
-    )
+    assert scan.evidence["source_boundary_policy"] == (SEC_SOURCE_BOUNDARY_POLICY_V2)
     assert scan.evidence["source_boundary_policy_transition"] == (
         SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2
     )
-    assert scan.evidence["source_boundary_proof"][
-        "used_snapshot_count"
-    ] == scan.evidence["used_snapshot_count"]
-    assert scan.evidence["source_boundary_proof"][
-        "maximum_received_at"
-    ] == scan.source_boundary_at.isoformat()
-    assert len(
-        scan.evidence["source_boundary_proof"]["used_snapshot_set_sha256"]
-    ) == 64
+    assert (
+        scan.evidence["source_boundary_proof"]["used_snapshot_count"]
+        == scan.evidence["used_snapshot_count"]
+    )
+    assert (
+        scan.evidence["source_boundary_proof"]["maximum_received_at"]
+        == scan.source_boundary_at.isoformat()
+    )
+    assert len(scan.evidence["source_boundary_proof"]["used_snapshot_set_sha256"]) == 64
     first = scan.observations[0]
     assert first.evidence["ingest"]["identity_binding"] in {
         "legacy_exact_payload_cik",
@@ -216,25 +203,16 @@ def test_sec_coverage_scan_builds_one_evidence_bound_case_per_missing_issuer(
     assert replay["replayed_rows"] == 0
     assert replay["decision_visible_valid_rows"] == 0
     assert len(replay["proof_sha256"]) == 64
-    assert len(
-        first.evidence["ingest"]["zero_row_outcome_proof"]["proof_sha256"]
-    ) == 64
+    assert len(first.evidence["ingest"]["zero_row_outcome_proof"]["proof_sha256"]) == 64
     assert first.new_value["accepted_rows"] == 0
     filing_stage = first.evidence["filing_stage"]
     assert filing_stage["context_version"] == "sec-filing-stage-context.v1"
+    assert filing_stage["submissions_filing_index"]["availability"] == "filing_index_not_present"
     assert (
-        filing_stage["submissions_filing_index"]["availability"]
-        == "filing_index_not_present"
-    )
-    assert (
-        filing_stage["reviewed_security_owner"]["availability"]
-        == "assignment_detail_not_available"
+        filing_stage["reviewed_security_owner"]["availability"] == "assignment_detail_not_available"
     )
     assert filing_stage["policy"]["future_filing_dates_excluded"] is True
-    assert (
-        filing_stage["policy"]["predecessor_facts_transfer_to_active_issuer"]
-        is False
-    )
+    assert filing_stage["policy"]["predecessor_facts_transfer_to_active_issuer"] is False
     assert len(filing_stage["proof_sha256"]) == 64
 
 
@@ -280,9 +258,7 @@ def test_sec_coverage_scan_rejects_positive_payload_disguised_as_zero_warning(
         payload=positive_payload,
     )
     evidence[run_id]["snapshots"] = [
-        replacement
-        if row["role"] == "companyfacts"
-        else row
+        replacement if row["role"] == "companyfacts" else row
         for row in evidence[run_id]["snapshots"]
     ]
     store = _EvidenceStore(
@@ -364,23 +340,15 @@ def test_sec_zero_row_warning_matches_structured_replay_rejections(
     )
 
     observation = next(
-        row
-        for row in scan.observations
-        if row.subject_id == evidence[run_id]["subject_id"]
+        row for row in scan.observations if row.subject_id == evidence[run_id]["subject_id"]
     )
     proof = observation.evidence["ingest"]
     expected_code = (
-        "future_period"
-        if parser_version == COMPANYFACTS_PARSER_VERSION
-        else "unsupported_context"
+        "future_period" if parser_version == COMPANYFACTS_PARSER_VERSION else "unsupported_context"
     )
     assert proof["zero_row_replay_proof"]["rows_rejected"] == 1
-    assert proof["zero_row_replay_proof"]["rejection_codes"] == [
-        expected_code
-    ]
-    assert proof["zero_row_outcome_proof"]["rejection_codes"] == (
-        f'["{expected_code}"]'
-    )
+    assert proof["zero_row_replay_proof"]["rejection_codes"] == [expected_code]
+    assert proof["zero_row_outcome_proof"]["rejection_codes"] == (f'["{expected_code}"]')
 
 
 @pytest.mark.parametrize(
@@ -428,11 +396,7 @@ def test_v3_zero_row_warning_rejects_replay_outcome_mismatch(
 def test_sec_zero_row_warning_rejects_unknown_metadata_free_parser(tmp_path) -> None:
     members, references, warnings, evidence = _three_missing_issuer_evidence(tmp_path)
     run_id = warnings[1]["run_id"]
-    facts = next(
-        row
-        for row in evidence[run_id]["snapshots"]
-        if row["role"] == "companyfacts"
-    )
+    facts = next(row for row in evidence[run_id]["snapshots"] if row["role"] == "companyfacts")
     facts["parser_version"] = "sec-companyfacts-unknown"
     store = _EvidenceStore(
         members=members,
@@ -526,9 +490,7 @@ def test_sec_coverage_scan_verifies_submissions_bytes_and_cik(tmp_path) -> None:
     members, references, warnings, evidence = _three_missing_issuer_evidence(tmp_path)
     first_run = warnings[0]["run_id"]
     submissions = next(
-        row
-        for row in evidence[first_run]["snapshots"]
-        if row["role"] == "submissions"
+        row for row in evidence[first_run]["snapshots"] if row["role"] == "submissions"
     )
     (tmp_path / submissions["relative_path"]).write_bytes(gzip.compress(b"{}"))
     store = _EvidenceStore(
@@ -551,9 +513,7 @@ def test_sec_coverage_scan_verifies_submissions_bytes_and_cik(tmp_path) -> None:
     members, references, warnings, evidence = _three_missing_issuer_evidence(tmp_path)
     first_run = warnings[0]["run_id"]
     submissions = next(
-        row
-        for row in evidence[first_run]["snapshots"]
-        if row["role"] == "submissions"
+        row for row in evidence[first_run]["snapshots"] if row["role"] == "submissions"
     )
     mismatched = json.dumps(
         {"cik": "9999999999", "name": "Wrong issuer"},
@@ -595,11 +555,9 @@ def test_sec_coverage_scan_rejects_identity_disagreement(tmp_path) -> None:
         evidence=evidence,
     )
     store.issuer_id_for_security = lambda security_id, as_of: (
-        "issuer-fdx" if security_id == "security-fdxf" else next(
-            row["issuer_id"]
-            for row in members
-            if row["security_id"] == security_id
-        )
+        "issuer-fdx"
+        if security_id == "security-fdxf"
+        else next(row["issuer_id"] for row in members if row["security_id"] == security_id)
     )
 
     with pytest.raises(ValueError, match="active security owner"):
@@ -637,9 +595,7 @@ def test_sec_coverage_scan_rejects_symlinked_raw_parent(tmp_path) -> None:
     members, references, warnings, evidence = _three_missing_issuer_evidence(tmp_path)
     first_run = warnings[0]["run_id"]
     companyfacts = next(
-        row
-        for row in evidence[first_run]["snapshots"]
-        if row["role"] == "companyfacts"
+        row for row in evidence[first_run]["snapshots"] if row["role"] == "companyfacts"
     )
     dataset_dir = tmp_path / "data" / "raw" / "sec-edgar" / "companyfacts"
     moved_dir = tmp_path / "outside-companyfacts"
@@ -801,9 +757,7 @@ def test_sec_coverage_scan_emits_clearance_only_for_verified_success_lineage(
     )
     companyfacts["parser_version"] = COMPANYFACTS_PARSER_VERSION
     companyfacts["parsed_row_count"] = 1
-    companyfacts["parsed_rows_sha256"] = canonical_parsed_rows_sha256(
-        provider_rows
-    )
+    companyfacts["parsed_rows_sha256"] = canonical_parsed_rows_sha256(provider_rows)
     submissions = _raw_snapshot(
         tmp_path,
         run_id=success_run_id,
@@ -864,9 +818,7 @@ def test_sec_coverage_scan_emits_clearance_only_for_verified_success_lineage(
             "ingest_run_id": success_run_id,
             "source_snapshot_id": companyfacts["snapshot_id"],
             "source_rowset_sha256": companyfacts["parsed_rows_sha256"],
-            "source_row_sha256": canonical_sec_fundamental_row_sha256(
-                provider_row
-            ),
+            "source_row_sha256": canonical_sec_fundamental_row_sha256(provider_row),
             "ingest_id": 10,
             "ingest_rows_inserted": 1,
             "ingest_finished_at": "2026-07-26 10:00:01",
@@ -958,9 +910,7 @@ def test_explicit_v3_lineage_replays_its_recorded_parser_and_locator(tmp_path) -
         subject_id=issuer_id,
     )
     proof = scan.evidence["clearance_proofs"][fingerprint]
-    assert proof["companyfacts_snapshot"]["parser_version"] == (
-        COMPANYFACTS_NEXT_PARSER_VERSION
-    )
+    assert proof["companyfacts_snapshot"]["parser_version"] == (COMPANYFACTS_NEXT_PARSER_VERSION)
     assert lineaged_row["source_fact_locator"]
 
 
@@ -1068,11 +1018,7 @@ def test_newer_corrupt_subject_run_cannot_fall_back_to_older_valid_lineage(
         run_id="run-corrupt-newer-fdx",
         ingest_id=11,
     )
-    newer_facts = next(
-        row
-        for row in newer_evidence["snapshots"]
-        if row["role"] == "companyfacts"
-    )
+    newer_facts = next(row for row in newer_evidence["snapshots"] if row["role"] == "companyfacts")
     newer_facts["parsed_rows_sha256"] = "0" * 64
     evidence[older_run["run_id"]] = older_evidence
     evidence[newer_run["run_id"]] = newer_evidence
@@ -1311,8 +1257,7 @@ def test_anomaly_case_lifecycle_is_idempotent_audited_and_evidence_locked(
     assert acknowledged.state == "acknowledged"
 
     changed = _record_case_scan(
-        store,
-        _case_scan("scan-2", first_time + timedelta(hours=1), marker="second")
+        store, _case_scan("scan-2", first_time + timedelta(hours=1), marker="second")
     )[0]
     assert changed.state == "acknowledged"
     assert changed.owner == "operator@example.test"
@@ -1338,15 +1283,13 @@ def test_anomaly_case_lifecycle_is_idempotent_audited_and_evidence_locked(
     assert resolved.state == "resolved"
 
     same_evidence = _record_case_scan(
-        store,
-        _case_scan("scan-3", first_time + timedelta(hours=2), marker="second")
+        store, _case_scan("scan-3", first_time + timedelta(hours=2), marker="second")
     )[0]
     assert same_evidence.state == "resolved"
     assert same_evidence.occurrence_count == 2
 
     reopened = _record_case_scan(
-        store,
-        _case_scan("scan-4", first_time + timedelta(hours=3), marker="third")
+        store, _case_scan("scan-4", first_time + timedelta(hours=3), marker="third")
     )[0]
     assert reopened.state == "open"
     assert reopened.owner is None
@@ -1384,8 +1327,7 @@ def test_anomaly_scan_and_event_history_are_append_only(tmp_path) -> None:
     path = tmp_path / "operations.sqlite3"
     store = AlertStore(path)
     recorded = _record_case_scan(
-        store,
-        _case_scan("scan-append-only", datetime(2026, 7, 29, 1, tzinfo=UTC))
+        store, _case_scan("scan-append-only", datetime(2026, 7, 29, 1, tzinfo=UTC))
     )[0]
     event_id = store.anomaly_case_events(recorded.case_id)[0]["event_id"]
 
@@ -1477,9 +1419,7 @@ def _case_scan(
                 allow_nan=False,
             ).encode()
         ).hexdigest()
-        evidence["clearance_proofs"] = {
-            fingerprint: {**proof_body, "proof_sha256": proof_sha256}
-        }
+        evidence["clearance_proofs"] = {fingerprint: {**proof_body, "proof_sha256": proof_sha256}}
     return AnomalyScan(
         scan_id=scan_id,
         rule_bundle_version="us-equity-data-quality.v1",
@@ -1636,9 +1576,7 @@ def _replace_warning_with_future_only_companyfacts(
         for row in evidence[run_id]["snapshots"]
     ]
     code = (
-        "future_period"
-        if parser_version == COMPANYFACTS_PARSER_VERSION
-        else "unsupported_context"
+        "future_period" if parser_version == COMPANYFACTS_PARSER_VERSION else "unsupported_context"
     )
     detail = (
         "rejected 1 row(s) with period_end after filing date"
@@ -1692,15 +1630,7 @@ def _explicit_success_lineage(
         {
             "cik": int(cik),
             "entityName": references[issuer_id]["canonical_name"],
-            "facts": {
-                "us-gaap": {
-                    "Revenues": {
-                        "units": {
-                            "USD": fact_rows
-                        }
-                    }
-                }
-            },
+            "facts": {"us-gaap": {"Revenues": {"units": {"USD": fact_rows}}}},
         },
         sort_keys=True,
     ).encode()
@@ -1789,14 +1719,7 @@ def _raw_snapshot(
 ) -> dict:
     digest = hashlib.sha256(payload).hexdigest()
     compressed = gzip.compress(payload, mtime=0)
-    relative = (
-        Path("data")
-        / "raw"
-        / "sec-edgar"
-        / dataset
-        / "2026-07-25"
-        / f"{digest}.json.gz"
-    )
+    relative = Path("data") / "raw" / "sec-edgar" / dataset / "2026-07-25" / f"{digest}.json.gz"
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(compressed)
@@ -1818,9 +1741,7 @@ def _raw_snapshot(
         "adapter_name": "sec-edgar",
         "adapter_version": "1",
         "parser_version": (
-            COMPANYFACTS_CAPTURE_PARSER_VERSION
-            if dataset == "companyfacts"
-            else "legacy"
+            COMPANYFACTS_CAPTURE_PARSER_VERSION if dataset == "companyfacts" else "legacy"
         ),
         "parsed_row_count": None,
         "parsed_rows_sha256": None,

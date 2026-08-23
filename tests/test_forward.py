@@ -393,6 +393,6 @@ def test_register_forward_proposal_detects_external_trial_change_before_replace(
         forward_module._base_issues = original
 
     assert read_forward_trial(trial).payload_sha256 != before_sha256
-    assert (
-        len(read_forward_trial(trial).payload.get("proposals", [])) == 1
-    ), "the racing external write must survive; the losing registration must not land"
+    assert len(read_forward_trial(trial).payload.get("proposals", [])) == 1, (
+        "the racing external write must survive; the losing registration must not land"
+    )

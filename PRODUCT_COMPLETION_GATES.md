@@ -24,79 +24,45 @@ A feature is not complete because a screen, schema, test double, or successful
 backtest exists. Evidence must be exact for the claimed operating mode and
 decision date.
 
-## Current evidence snapshot — 2026-08-07
+## Current evidence snapshot — 2026-08-17
 
 This is a dated snapshot, not a permanent certification. Refresh it with
 `aios preflight`, exact-date `aios readiness`, `aios validate`,
 `aios forward-status`, `aios scheduler-status`, unresolved incident/case views,
 and release verification before making a new claim.
 
-- Supervised research and registered-proposal stress review are available.
-- The certified U.S. decision close is 2026-08-07: 503 reviewed members and
-  503/503 stable identities, reviewed prices and PIT filing coverage.
-- The official EA deletion and FERG addition was activated atomically from the
-  reviewed event and reference manifests. Activation receipt
-  `uca-event-87d33f15572441efbedd7b47a1226b64` binds the before/after sets,
-  source hashes, backup, price evidence and no-broker/no-paper-mutation
-  boundary. Disposable activation and rollback both passed.
-- SEC Company Facts v3 remains a blocked candidate, not an active data policy.
-  Its reviewed replay processes 500 payloads, emits 1,119,730 rows, rejects 42
-  future-period rows, withholds 17,860 unsupported-context rows and 26,152
-  ambiguous storage keys, and emits zero duplicate database keys. A disposable
-  candidate makes 394/503 QV scores structurally computable, but that count is
-  before freshness and lineage gates and is not a safe-use or certified-score
-  claim. All 1,270,623 live fundamental rows and all rows in the disposable
-  candidate remain unlineaged, so zero issuers are currently eligible for
-  governed v3 activation. The active v2 replay path and current certified score
-  state remain unchanged; activation is blocked. The read-only
-  `companyfacts-v3-plan --as-of YYYY-MM-DD` command now classifies exact,
-  already-captured v2 evidence and may publish a content-addressed review
-  artifact, but it performs no provider fetch or state mutation and exposes no
-  activation path.
-- Validation has zero hard failures and four visible warning families. The
-  active yfinance v3 parser preserves raw payloads and repairs only sub-1%
-  high/low-envelope inconsistencies; 16 affected rows remain source-labeled.
-- The paper account has $100,000 simulated cash, zero holdings, zero
-  executions, and no broker connection.
-- The expired 2026-07-27 proposal and predecessor trial are archived
-  byte-identically with a no-fill disposition. Active trial
-  `us-qv-forward-ea4fc2788c4d` contains one prospective 2026-08-07 proposal for
-  the 2026-08-10 close; paper recording is waiting for that close and cannot be
-  performed early.
-- The hardened rollover lifecycle now separates a stable
-  `forward-rollover-plan.v4` payload from volatile preflight/operations
-  observations. `--write-plan` publishes only a content-addressed,
-  checksum-verified report after source/policy rechecks. Explicit activation
-  consumes only that artifact and adds a fresh verified backup, fixed-order
-  locks, final gates/CAS, one atomic active-trial swap, append-only phase
-  evidence, confirmed recovery, and restore reconciliation. The mechanism is
-  live-proven. Plan SHA-256
-  `443f6efbcbfa640c4a1c9c63044399d36ba089eb58327ed9d366a882095aba5d`
-  produced append-only attempt `1dc9b874d2b4410e839eda62e5c3d887`, terminal
-  phase `verified`, without changing the account or recording a fill.
-- Daily, filings and backup services now have real successful terminal runs.
-  The daily job certified 503 members, 2,513 member price rows, five SPY rows,
-  98,507 macro rows and research through 2026-08-07. Filings attempted 499/499
-  issuers with zero hard failures. The operating ledger has no blocker after
-  evidence-bound recovery review.
-- The three explicit SEC zero-row cases are now resolved as reviewed evidence
-  gaps with scores still withheld. The fundamentals-refresh incident has a
-  producer-verified reconciliation proof; no research row or readiness gate was
-  changed by those dispositions.
-- Membership activation did not manufacture FERG company facts. A later
-  governed refresh accepted 323 source-bound rows and visibly withheld 24
-  ambiguous storage keys; the 503/503 filing gate now passes.
-- Final backup `backups/aios-20260808T085804Z` verifies 8,536 files and 775,651,621
-  bytes with manifest SHA-256
-  `81eb571e6a479065335aac8fe6457c4305b6d824613ffef30a49e561f02e5f4f`,
-  and passed a disposable restore drill over 7,977 raw payloads and 11,601
-  parsed replays. The prospective rollover also created
-  and bound a separate verified pre-cutover backup.
-- Repository-wide Ruff, bytecode compilation and diff whitespace checks pass.
-  The full source suite passes 1,075 tests.
-  Two independent wheels are byte-identical and the clean-install release
-  verifier passes; candidate SHA-256 is
-  `448c9f77031bf24084636ade283f932c71163e7505535a273877dd8365745287`.
+- Supervised U.S. research is available through the certified 2026-08-14
+  decision close: 503 reviewed members with 503/503 stable identities,
+  action-safe prices and PIT filing coverage.
+- Receipt-bound attestation `uca-a07845f1b97a40e6b2b2d3f6f2eebb40`
+  explicitly reports the FERG/EA reconciled component divergence. The
+  community source remains the exact pre-event anchor, AIOS the exact
+  post-event set, and IVV only dated corroboration of the official event.
+- Verified backup `backups/aios-20260817T140021Z-d5c2b3f7` preceded a clean
+  500/500 Company Facts refresh. It committed 1,126,574 current v3 rows with
+  zero failures and repaired the exact 26 stale predecessor keys. Managed
+  filings and daily services then completed successfully, and the three
+  research-side incidents were resolved from producer evidence.
+- Company Facts v4 remains unapproved and inactive. Fresh read-only plan
+  SHA-256 `353622789eeac3378ac38fc99ad865073d4e3342cd5a5bd7711b9d7ba60a8d92`
+  is 0/500 eligible, all `ambiguous_identity`; the exact decision-date view
+  also fails on `unlineaged_current_relation`.
+- Validation has zero hard failures. Historical warning families remain
+  visible and are not converted into current research rows or silently
+  dispositioned.
+- Detector-v2 scan `dqs-09af911e9e2ffda3f3c784cb173161fc` is recorded with
+  95 unresolved cases: 73 high and 22 medium. Factor reads withhold
+  non-positive shares, but that does not clear the case ledger.
+- Research is available, but operations, proposal, stress, paper and restart
+  capabilities are **blocked** by those 95 cases and frozen-policy-drift
+  incident `inc-1dbdff62216b4387aa6faac41e9922a9`.
+- The paper account remains $100,000 simulated cash with zero holdings, zero
+  executions and no broker connection. Trial `us-qv-forward-3587abb5dbb5`
+  remains `DRIFTED`; no rollover, restart, proposal publication, v4 activation
+  or fill occurred in this release.
+- The full source suite passes 1,372 tests. Ruff lint, bytecode compilation and
+  diff whitespace checks pass. Repository-wide Ruff formatting still has a
+  107-file baseline and is not represented as green.
 - The hosted read-model candidate remains isolated and excluded after
   adversarial review. No hosted-service claim is valid.
 - SMTP is incomplete and off. No external incident-delivery claim is valid.
@@ -111,18 +77,18 @@ claim, or permission to trade.
 
 | Gate | State | Current evidence | Exit condition |
 |---|---|---|---|
-| Exact-date readiness | Supported | 2026-08-07 is the latest certified close | Re-run for every claimed decision date and activate later reviewed constituent changes through the governed path |
+| Exact-date readiness | Supported | 2026-08-14 is the latest certified close | Re-run for every claimed decision date and activate later reviewed constituent changes through the governed path |
 | PIT universe and identity | Supported | 503 members; 503/503 stable security identities | Every member remains date-bound to reviewed security, issuer, CIK, and provider intervals |
 | Prices, actions, benchmark, and calendar | Supported for current research | 503/503 reviewed prices; SPY and the U.S. calendar reach the certified close | Current action-safe coverage remains sufficient; historical warnings stay excluded from unsupported claims |
 | PIT filings and macro | Supported with visible gaps | 503/503 filing coverage; release-dated macro is available; ambiguous source keys remain withheld | Missing evidence remains withheld and source-bound |
-| Research scores | Supported with withholding | The active state has 302/503 complete QV scores and withholds 201; a disposable v3 candidate makes 394/503 structurally computable only before freshness and lineage gates | Keep the candidate count out of safe-use claims; never fill missing scores with estimates; require freshness-qualified, source-lineaged governed replay before promotion |
-| Raw provenance and replay | Partially supported | Active U.S. transports have immutable, checksum-verified evidence, but all 1,270,623 live fundamental rows remain unlineaged | Migrate every promoted v3 issuer to explicit source-row lineage and prove exact replay without inferring lineage for legacy rows |
+| Research scores | Supported with visible withholding | Fresh receipt-routed v3 refresh completed 500/500 with 1,126,574 current rows and zero failures; non-positive shares are withheld from affected factors | Re-run exact-date readiness for every decision and never infer missing/invalid inputs |
+| Raw provenance and replay | Supported for current v3 research | Receipt-derived parser selection and final storage recheck are live-proven; the fresh refresh repaired the exact stale predecessor keys | Preserve exact source bytes, row lineage, accepted receipt chains and replay proof on every later refresh |
 | Fundamental system-time generations | Row-version and factor-read contract implemented; paper activation deferred | Post-merge rows and deletion tombstones are append-only; latest-version reconstruction is a hard data-quality invariant; named IDs pin scalar and batch fundamental rows and fail closed on unknown IDs | Pin reference identity routing, prices, membership, macro and policy under one complete generation; bind it into a new prospective proposal schema without modifying the active frozen trial |
-| Data-quality review | Partially supported | FDXF, HONA, and XOM are resolved as explicit evidence gaps with withholding preserved; FERG is a reviewed new-issuer identity/price candidate whose ambiguous v2 facts were refused | Preserve explicit gaps and add a first-class expected-new-issuer review state without weakening score gates |
-| Company Facts v3 selection | Parser and read-only planner implemented; activation unavailable | The 500-payload replay emits 1,119,730 rows, rejects 42 future-period rows, withholds 17,860 unsupported-context rows and 26,152 ambiguous storage keys, and emits zero duplicate keys; `companyfacts-v3-plan --as-of ...` rechecks exact local v2 evidence without fetch or mutation | Zero issuers are currently eligible: add source-lineaged governed migration, explicit freshness gates, candidate-DB diff, restore proof, and a separately governed activation contract before promotion |
-| Experiment governance | Code gap | Backtests are engineering evidence, not registered experiments | Append-only exploratory, frozen, and holdout registry binds code, data, policy, assumptions, and artifacts |
+| Data-quality review | Supported for research; blocks operations/paper | The detector-v2 ledger has 95 unresolved cases and no automatic dispositions; research withholding remains visible | Review every case from retained evidence, or obtain separate explicit authorization for any narrower operational policy |
+| Company Facts v3 selection | Active and live-proven for 500 reviewed issuers | Eleven accepted receipts bind each issuer's v2-to-v3 transition; the fresh 500/500 refresh and commit both enforced the active parser | Keep v4 blocked until a fresh 500/500 review passes and activation receives separate approval |
+| Experiment governance | Supported | The append-only registry binds exploratory, frozen and holdout runs to code, data, policy, assumptions and artifacts | Keep contradictory windows visible and never promote an unregistered result |
 | Long-history event coverage | Evidence required | Complete pre-August-2023 announcement and delisting provenance is not claimed | Extend source-reviewed history independently of current-use certification |
-| Release and recovery | Implemented; evidence required per candidate | Wheel verification exists and the latest full backup verifies | Full tests, lint, compilation, stable source hashes, wheel verification, and a current disposable restore drill all pass |
+| Release and recovery | Implemented; evidence required per candidate | The fresh backup verifies and the current source suite passes 1,372 tests; lint, compilation and whitespace pass, while the 107-file formatter baseline remains open | Full tests, lint, formatting baseline, stable source hashes, wheel verification, and a current disposable restore drill all pass |
 | Local schema upgrade | Backup-first workflow and exact-attempt recovery implemented; live execution pending | A new release can add DuckDB and incident-ledger contracts, but opening a writer must not become the first recovery point | Run only after the mutation lease is free; require exact backup verification, disposable rehearsal parity, unchanged old-row evidence, checksum-chained phase receipts and forward recovery; retain release-pinned code for any exact defective-migration rollback |
 
 Research completion does not require inventing a score for every company. It
@@ -131,20 +97,22 @@ and honestly labeled.
 
 ## 2. Recurring supervised paper simulation
 
-**Current claim:** recurring local paper governance is supported. The active
-proposal is prospective and must wait for the 2026-08-10 reviewed close; no fill
-has been recorded.
+**Current claim:** recurring local paper machinery is implemented, but paper
+use is currently blocked. The 95 unresolved detector cases and frozen-policy
+drift prevent proposal, stress, recording and restart actions. No fill has been
+recorded.
 
 | Gate | State | Current evidence | Exit condition |
 |---|---|---|---|
 | Simulation-only account | Supported | Checksum-protected account; no broker; $100,000 cash | Account, proposal, and trial envelopes remain valid and owner-only |
-| Prospective proposal generation | Supported in code | Proposal must be frozen before its scheduled U.S. open | Recheck deadline and evidence at the final write boundary |
+| Prospective proposal generation | Blocked now; supported in code | Operations preflight has 95 unresolved cases and the active trial is drifted | Clear every authorized blocker, then recheck deadline and evidence at the final write boundary |
 | Risk and liquidity review | Supported with generic policy | Long-only, concentration, exposure, turnover, drawdown, sector, and ADV checks exist | Owner-approved immutable risk limits replace generic sandbox references |
-| Registered-proposal stress review | Supported | Exact proposal, policy, PIT evidence, and final CAS are required | Preserve fail-closed withholding and read-only default |
-| Explicit close-window recording | Supported in code | Confirmation and close-to-next-open timing are enforced | Complete one naturally valid proposal-to-fill cycle without retrospective action |
-| Forward policy integrity | Supported | Active trial reports unchanged | Never rewrite its frozen policy sources in place |
-| Expired-proposal lifecycle | Governed v4 lifecycle live-proven | The predecessor and proposal were archived byte-identically; the content-addressed plan, backup, final CAS, atomic swap and terminal recovery receipt all verify | Preserve the new active trial and use the same path for every later expired cycle |
-| Final forward-library CAS | Code gap | Cooperative CLI lease does not cover arbitrary library callers | Add final account/trial/proposal identity checks in a new policy version |
+| Registered-proposal stress review | Blocked now; supported in code | Exact proposal, policy, PIT evidence, final CAS and available operations are required | Preserve fail-closed withholding and read-only default |
+| Explicit close-window recording | Blocked now; supported in code | Confirmation and close-to-next-open timing are enforced, but operations and trial integrity fail | Complete one naturally valid proposal-to-fill cycle without retrospective action |
+| Forward policy integrity | Blocked | Trial `us-qv-forward-3587abb5dbb5` reports frozen-policy drift | Use only the approved prospective restart after every unrelated blocker clears |
+| Expired-proposal lifecycle | Governed v4 mechanism live-proven; current use blocked | Prior archive, plan, backup, CAS, atomic swap and recovery evidence verify, but the current predecessor is drifted | Do not roll over or rehash the drifted predecessor; use only the gated prospective restart after unrelated blockers clear |
+| Final forward-library CAS | Implemented; active trial restart required | Document locks and final account/trial/proposal compare-and-set checks are in the new policy release | Adopt only through a prospective restart after independent gates pass |
+| Prospective restart | Blocked; conditionally approved | Restart preflight may tolerate only the exact drift incident it resolves; all 95 data cases still block before proposal creation and final replacement | Resolve every case/unrelated incident, then run the confirmed restart without rollover, rehash or backfill |
 | Recurring cycle evidence | Evidence required | Zero paper executions and zero holdings | Observe proposal, review, explicit simulation, mark, backup, and recovery in normal use |
 | Current-holdings stress | Code gap | Stress review covers the pending proposal only | Add a separate evidence-bound workflow after valid simulated holdings exist |
 | Account, tax, and final risk policy | External decision | Jurisdiction and account type are unset; taxes remain zero | Owner supplies jurisdiction, account type, costs, tax assumptions, and risk budget before after-tax claims |
@@ -154,21 +122,22 @@ window is missed, use a later certified close.
 
 ## 3. Unattended local operations
 
-**Current claim:** supported for local data refresh, monitoring and backup on
-this workstation. It does not include autonomous portfolio approval or
-execution.
+**Current claim:** local data refresh, monitoring and backup machinery is
+supported on this workstation, but the canonical operations capability is
+currently blocked by the 95-case review queue. It does not include autonomous
+portfolio approval or execution.
 
 | Gate | State | Current evidence | Exit condition |
 |---|---|---|---|
-| Recoverable daily workflow | Supported | The successful job certified the exact 2026-08-07 session, 503 members and current readiness | Continue to fail closed on new events or provider failures |
+| Recoverable daily workflow | Supported for research refresh | The successful job certified the 2026-08-14 decision close, 503 members and current readiness | Continue to fail closed on new events or provider failures |
 | Scheduler runtime | Installed and live | Daily, filings and backup services all reached `Result=success`, `ExecMainStatus=0` within their service ceilings | Recheck timer/runtime state and terminal producer evidence after every release |
 | Incident and job ledger | Supported | Durable open/repeat/acknowledge/resolve history exists | Every actionable failure remains visible and source-bound |
-| Current operating queue | Supported | No operational blocker remains; FERG membership, identity, prices and accepted fundamentals are live, with ambiguous keys still withheld | Keep every later failure visible until evidence-bound recovery |
+| Current operating queue | Blocked | 95 unresolved data-review cases plus the frozen-policy-drift incident remain visible | Disposition evidence honestly; do not weaken or bypass the queue without explicit policy approval |
 | Notification outbox | Supported locally | Retry, lease, dead-letter, and no-network proof exist | Preserve idempotency and immutable delivery history |
 | External alert delivery | External decision / evidence required | TLS-only SMTP adapter exists; configuration and receipt proof are absent | Private config, one exact-route receipt test, owner confirmation, and explicit enablement |
-| Backup and restore | Supported for the current checkpoint | The backup service succeeded; the newer post-refresh checkpoint contains 8,536 files / 775,651,621 bytes and passed manifest verification plus a disposable restore drill | Repeat the service and drill for every release candidate |
-| Cross-store concurrency | Partially supported | Supported CLI writers share a maintenance lease | Complete final library-level CAS and keep unsupported direct writers outside production |
-| Broader anomaly detection | Code gap | Only SEC coverage v1 exists | Add shares, valuation, filing, price/action, mapping, factor-jump, and deterioration rules incrementally |
+| Backup and restore | Supported for the current backup; candidate restore evidence required | Verified backup `backups/aios-20260817T140021Z-d5c2b3f7` completed before the fresh refresh | Repeat manifest verification and a disposable restore drill for every release candidate |
+| Cross-store concurrency | Partially supported | Supported CLI writers share a maintenance lease; forward document writers also hold a lock and final compare-and-set | Keep unsupported direct writers outside production and extend equivalent boundaries when new writers are added |
+| Broader anomaly detection | Implemented incrementally; review evidence open | Six rule families are CLI-wired and detector-v2 has a recorded 95-case ledger | Complete evidence-bound review and disposition; add future rules without silent repair |
 | Availability objective | External decision | Current deployment depends on one local machine and user service manager | Define acceptable uptime, recovery, and host-failure behavior before claiming an operational service |
 
 ## 4. Hosted multi-user beta

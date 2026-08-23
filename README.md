@@ -21,15 +21,18 @@ In-house, minimal-cost, institutional-style investment intelligence system (Path
 > so the owner does not need to administer DuckDB or Streamlit. Hosted/multi-user
 > deployment is still a separate future gate.
 
-> **Company Facts v3 status:** blocked candidate only. The reviewed 500-payload
-> replay emits 1,119,730 rows, rejects 42 future-period rows, withholds 17,860
-> unsupported-context rows and 26,152 ambiguous storage keys, and emits zero
-> duplicate keys. Its disposable 394/503 QV result is structural computability
-> before freshness and lineage gates, not a safe-use score claim. All 1,270,623
-> live fundamental rows and the candidate remain unlineaged; zero issuers are
-> currently eligible for governed v3 activation. Use the read-only
-> `companyfacts-v3-plan --as-of YYYY-MM-DD` command to re-evaluate exact local
-> evidence; this build deliberately provides no v3 activation path.
+> **Company Facts status:** v3 was activated for all 500 reviewed issuers in 11
+> receipt-bound batches on 2026-08-12. The scheduler regression is now repaired
+> and live-proven: a verified backup preceded a clean 500/500 receipt-routed
+> refresh with 1,126,574 current v3 rows, zero failures and exact repair of 26
+> stale predecessor keys. Revenue-policy v4 remains inactive: its fresh review
+> is 0/500 eligible, so no plan was prepared or activated.
+
+> **Current operations status (2026-08-17):** supervised research is `READY`
+> through the 2026-08-14 close. Paper/proposal/stress/restart actions remain
+> blocked by 95 unresolved detector-v2 cases and the visible frozen-policy-drift
+> incident. The account is still $100,000 simulated cash with zero holdings and
+> zero executions; no rollover, restart or fill was performed.
 
 > **Using the dashboard?** [`DASHBOARD_GUIDE.md`](./DASHBOARD_GUIDE.md) is a
 > plain-language walkthrough of the app itself — no CLI commands required.
@@ -75,9 +78,9 @@ cp .env.example .env
 .venv/bin/aios health --report-only
 .venv/bin/aios refresh-us-daily
 .venv/bin/aios review-universe-current
-# Read-only Company Facts v3 replay planner over already-captured evidence
+# Read-only Company Facts v3 evidence planner over already-captured responses
 .venv/bin/aios companyfacts-v3-plan --as-of 2026-07-29
-# Optional content-addressed review artifact; still no fetch or activation
+# Optional content-addressed review artifact; no fetch or activation
 .venv/bin/aios companyfacts-v3-plan --as-of 2026-07-29 --write-plan --json
 
 # Optional: open the local research dashboard
@@ -280,30 +283,21 @@ certify a wheel that has not been freshly built and passed through it.
 
 ## When can I use it?
 
-You can use it **now for supervised U.S. research, governed anomaly review,
-governed proposal stress review, and the local paper workflow**. The anomaly
-queue is a review surface only: it cannot repair research data or bypass
-readiness. The active forward-policy baseline is unchanged and has one
-simulation-only proposal from the 2026-07-27 decision close. That proposal is
-not a holding or execution. `stress-review` can inspect its target sensitivities
-without changing the account, trial, incident ledger, database, or broker
-state. `paper-review` remains the authority for the separate simulation timing
-window. The current registered proposal is expired and still active, so
-retrospective simulation and replacement proposal creation are both blocked.
-`forward-rollover` defaults to a read-only preview that binds the expired
-proposal, the unchanged
-account and trial, exact readiness, normalized proposal blueprint, policy
-bundle, archives, no-fill disposition, and successor deadline into a stable v4
-plan. Current preflight time, operations availability, and blockers remain
-visible in the observation but outside the plan hash. `--write-plan` explicitly
-publishes the checksum-protected plan under `data/reports`; it cannot archive or
-activate anything. The transaction engine is covered by isolated crash and
-recovery tests, but `available_in_this_build` is false and every activation
-request is refused before state changes. Promotion requires owner-approved TTL,
-backup-freshness, policy, retention, writer-coordination, and recovery constants
-plus a naturally prospective market window. A separate confirmed recovery
-command is retained only to reconcile an already-existing attempt without
-constructing another successor.
+You can use it **now for supervised U.S. research and governed anomaly
+review**. The anomaly queue is a review surface only: it cannot repair research
+data or bypass readiness. Registered-proposal stress review and the local paper
+workflow exist, but current preflight blocks them because detector-v2 scan
+`dqs-09af911e9e2ffda3f3c784cb173161fc` has 95 unresolved cases and trial
+`us-qv-forward-3587abb5dbb5` has frozen-policy drift. Retrospective simulation,
+replacement proposal creation and rollover remain prohibited.
+
+A prospective restart onto a unique account is conditionally approved only
+after independent gates pass. The command checks research and operations both
+before proposal creation and before trial replacement. It can tolerate only
+the exact drift incident the restart resolves; every data-review case,
+unrelated incident, evidence failure or truncated blocker list still refuses
+the mutation. No historical/current backlog split has been authorized.
+
 The supported dashboard opens on **Overview**, an Investment Command Center
 that separates **Research**, **Paper Trial**, and **Operations** state before
 showing one safe priority action. Research readiness, paper progress, proposal
@@ -342,20 +336,17 @@ files. Peak working sets were about 1.10 GiB for QV and 1.19 GiB for QVML, so
 cold dashboard builds are serialized. These are local engineering
 measurements, not a cross-machine latency guarantee.
 
-The current-date gate is real rather than implied. At the 2026-08-08 live
-checkpoint the reviewed decision date is 2026-08-07: all 503 S&P 500 members
+The current-date gate is real rather than implied. At the 2026-08-17 live
+checkpoint the reviewed decision date is 2026-08-14: all 503 S&P 500 members
 have stable security identities, current action-safe prices and PIT company
 filings, and SPY and mandatory macro evidence reach the same close.
 The official EA-to-FERG replacement is live through a governed atomic
 activation whose immutable receipt binds the official event, reviewed identity
-manifests, backup and exact before/after membership sets. A later governed FERG
-refresh accepted 323 source-bound rows and withheld 24 ambiguous storage keys.
-Validation has zero hard failures and four visible warnings; August 7 readiness
-is `READY`. Active trial
-`us-qv-forward-ea4fc2788c4d` has one prospective 2026-08-07 proposal for the
-August 10 close and zero executions. Expired predecessor
-`us-qv-forward-72c4560a442d` and its proposal are archived byte-identically
-without a fill.
+manifests, backup and exact before/after membership sets. Fresh attestation
+`uca-a07845f1b97a40e6b2b2d3f6f2eebb40` visibly reconciles only the lagging
+FERG/EA component source under the strict one-event receipt rule. Validation
+has zero hard failures and August 14 readiness is `READY`. This research proof
+does not clear the 95-case operations queue or authorize paper activity.
 
 The broader 2025-to-current stateful engineering backtest now completes all six
 periods. It applies the reviewed HES→CVX conversion, liquidates MTCH and PAYC
@@ -367,9 +358,9 @@ after-tax, or personal investment claim.
 | Use level | Current state | Required exit condition |
 |---|---|---|
 | Supervised U.S. research | available now | keep `aios readiness` and `aios validate` non-failing |
-| Advisory proposal stress review | available now in the CLI and Paper Trial for the registered simulation-only proposal; no artifact is stored by default | keep the forward trial unchanged and exact PIT identity, action-safe price, row-level liquidity, revenue, proposal, and source evidence sufficient |
-| Local U.S. paper simulation | sandbox has $100,000 cash, zero holdings/executions and no broker; governed v4 rollover activated one later prospective proposal without filling the expired cycle | wait for the reviewed August 10 close, then use explicit paper review and confirmation inside the valid recording window |
-| U.S. technical-beta completion | atomic constituent activation, current readiness, daily, filings, backup and prospective rollover are live-proven; retry-safe outbox and deferred SMTP adapter remain | keep later cycles green and regenerate release proof for every candidate; email activation remains optional and deferred |
+| Advisory proposal stress review | implemented but currently blocked by 95 unresolved cases and frozen-policy drift | clear every authorized blocker while preserving exact PIT, proposal, policy and source evidence |
+| Local U.S. paper simulation | $100,000 cash, zero holdings/executions and no broker; restart conditionally approved but blocked | disposition the 95 cases, clear unrelated incidents, then use only the prospective confirmed restart and a naturally valid recording window |
+| U.S. technical-beta completion | atomic constituent activation, August 14 research readiness, fresh v3 refresh, daily, filings and backup are live-proven; operations/paper remain blocked | complete evidence-bound case review, prospective restart, later clean cycles and fresh release proof; email remains optional and deferred |
 | Controlled real-capital pilot | not approved; at least 8–12 weeks of untouched forward monitoring after freeze | broker reconciliation, alerts, price versioning, and user-approved tax/risk policy |
 | India market build | next major phase after the U.S. technical gate | NSE/BSE identity, membership, filings, actions, calendars, taxes, benchmarks, and parity tests |
 
@@ -692,24 +683,27 @@ required elapsed forward-test period cannot be compressed by adding compute.
 ## What comes next
 
 Current U.S. membership, stable identity, action-safe prices, SPY, PIT filings,
-macro evidence, risk checks, and supervised paper state now reach the reviewed
-2026-08-07 decision close. The benchmark-first daily workflow, free-source
+macro evidence and risk checks now reach the reviewed 2026-08-14 decision
+close. The benchmark-first daily workflow, free-source
 universe review, health, backup/recovery,
 scheduler controls, local incident ledger, systemd failure/recovery handlers,
 retry-safe notification outbox, fail-closed SMTP adapter, and local dashboard
 smoke are implemented and tested. External email is still deliberately off
 until local credentials and a real receipt test are supplied. The six-period
-stateful rerun and its held-security evidence are complete. Three core timers are installed;
+stateful rerun and its held-security evidence are complete. Three core timers
+are installed;
 the daily service passed live 503-member July 23 and July 24 catch-ups and a
 no-download systemd recovery proof, and it remains active after desktop logout while the
 computer is on. The EA-to-FERG event is atomically activated from official and
 reviewed manifests, and FERG identity, prices and accepted fundamentals are
-live while ambiguous keys remain withheld. Daily, filings and backup services have successful terminal
-evidence and the operating queue has no blocker. Expired trial
-`us-qv-forward-72c4560a442d` and its proposal are archived byte-identically;
-active trial `us-qv-forward-ea4fc2788c4d` began prospectively from the
-2026-08-07 close, has one proposal for the August 10 close, and has zero
-executions. The account remains $100,000 cash with zero holdings and no broker.
+live while ambiguous keys remain withheld. The fresh 500/500 v3 refresh and
+the corrected daily/filings services have successful terminal evidence.
+However, detector-v2 now records 95 unresolved cases, so the operating queue
+and paper capabilities are blocked. Trial `us-qv-forward-3587abb5dbb5`
+remains drifted; the account remains $100,000 cash with zero holdings, zero
+executions and no broker. A prospective restart may occur only after every
+independent blocker is cleared.
+
 Untouched elapsed observation continues while immutable
 evidence is extended beyond the now-live SEC Company Facts/Submissions path.
 No-change days can advance
@@ -739,11 +733,9 @@ live replay coverage to 505 price exports and 23 macro exports. The official
 Treasury path replays 423 yield-curve rows through July 24 and exactly matches
 FRED on the latest common DGS2/DGS10/DGS30 observation. A reviewed Tiingo
 sample and the 10,429-row SEC ticker map also replay from exact bytes. The
-latest verified schema-v6 backup, `backups/aios-20260730T092832Z`, contains
-4,262 files and 397,657,272 bytes; its manifest SHA-256 is
-`a3081e23103997e3f94b0f9066cbc8ed6c446b1b9958fb75b8dad73ed5afabce`.
-That exact checkpoint passed a disposable, non-destructive restore drill
-through the real restore path. Historical
+current verified backup is `backups/aios-20260817T140021Z-d5c2b3f7`; it was
+created before the fresh Company Facts repair. Earlier certified checkpoints
+retain their own disposable restore evidence. Historical
 byte-only reference snapshots remain
 honestly labeled; new production adapters cannot pass their gate without a
 registered replay parser.

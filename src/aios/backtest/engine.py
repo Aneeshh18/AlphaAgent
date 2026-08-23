@@ -393,14 +393,11 @@ class QVBacktestResult:
         }
         for ticker, curve in self.benchmark_equity_curves.items():
             benchmark_by_date = {
-                point.date: point.daily_return
-                for point in curve
-                if point.daily_return is not None
+                point.date: point.daily_return for point in curve if point.daily_return is not None
             }
             shared_dates = sorted(strategy_by_date.keys() & benchmark_by_date.keys())
             excess = [
-                float(strategy_by_date[day]) - float(benchmark_by_date[day])
-                for day in shared_dates
+                float(strategy_by_date[day]) - float(benchmark_by_date[day]) for day in shared_dates
             ]
             _sharpe, t_stat = _sharpe_and_t_stat(excess, 252.0)
             mean_daily_excess = sum(excess) / len(excess) if excess else None
@@ -423,9 +420,7 @@ class QVBacktestResult:
             "tickers": list(self.tickers),
             "regime_metrics": self.regime_metrics.to_dict(),
             "baseline_metrics": self.baseline_metrics.to_dict(),
-            "strategy_vs_benchmark_significance": (
-                self.strategy_vs_benchmark_significance()
-            ),
+            "strategy_vs_benchmark_significance": (self.strategy_vs_benchmark_significance()),
             "benchmark_metrics": {
                 ticker: metrics.to_dict() for ticker, metrics in self.benchmark_metrics.items()
             },

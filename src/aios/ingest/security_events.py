@@ -50,21 +50,14 @@ def load_security_conversion_csv(path: str | Path) -> list[dict]:
                 details.append(f"missing {', '.join(sorted(missing))}")
             if unknown:
                 details.append(f"unsupported {', '.join(sorted(unknown))}")
-            raise ValueError(
-                f"security conversion CSV columns invalid: {'; '.join(details)}"
-            )
+            raise ValueError(f"security conversion CSV columns invalid: {'; '.join(details)}")
 
         output: list[dict] = []
         seen_sources: set[str] = set()
         for row_number, raw in enumerate(reader, start=2):
             if None in raw:
-                raise ValueError(
-                    f"security conversion row {row_number} has extra fields"
-                )
-            row = {
-                str(key).strip().lower(): str(value or "").strip()
-                for key, value in raw.items()
-            }
+                raise ValueError(f"security conversion row {row_number} has extra fields")
+            row = {str(key).strip().lower(): str(value or "").strip() for key, value in raw.items()}
             if not any(row.values()):
                 continue
             source_security_id = _security_id(
@@ -78,9 +71,7 @@ def load_security_conversion_csv(path: str | Path) -> list[dict]:
                     f"security conversion row {row_number}: source and target must differ"
                 )
             if source_security_id in seen_sources:
-                raise ValueError(
-                    f"security conversion row {row_number}: duplicate source security"
-                )
+                raise ValueError(f"security conversion row {row_number}: duplicate source security")
             seen_sources.add(source_security_id)
             effective_date = _date(row["effective_date"], "effective_date", row_number)
             known_date = _date(row["known_date"], "known_date", row_number)
@@ -104,13 +95,9 @@ def load_security_conversion_csv(path: str | Path) -> list[dict]:
                     f"security conversion row {row_number}: share_ratio must be positive"
                 )
             if row["basis_policy"] != "carryover":
-                raise ValueError(
-                    f"security conversion row {row_number}: unsupported basis_policy"
-                )
+                raise ValueError(f"security conversion row {row_number}: unsupported basis_policy")
             if row["review_status"] != "verified":
-                raise ValueError(
-                    f"security conversion row {row_number}: event must be verified"
-                )
+                raise ValueError(f"security conversion row {row_number}: event must be verified")
             source = _https_source(row["source"], row_number)
             basis_source = _https_source(row["basis_source"], row_number)
             output.append(
@@ -178,15 +165,11 @@ def _date(value: str, field: str, row_number: int) -> date:
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise ValueError(
-            f"security conversion row {row_number}: invalid {field}"
-        ) from exc
+        raise ValueError(f"security conversion row {row_number}: invalid {field}") from exc
 
 
 def _https_source(value: str, row_number: int) -> str:
     parsed = urlparse(value)
     if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError(
-            f"security conversion row {row_number}: source must be an HTTPS URL"
-        )
+        raise ValueError(f"security conversion row {row_number}: source must be an HTTPS URL")
     return value

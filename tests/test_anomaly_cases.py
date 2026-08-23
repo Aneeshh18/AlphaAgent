@@ -72,9 +72,7 @@ def _scan(
     rule_id: str = "test_fundamentals_coverage_missing",
 ) -> AnomalyScan:
     normalized_observations = (
-        observations
-        if observations is not None
-        else (_observation(rule_id=rule_id),)
+        observations if observations is not None else (_observation(rule_id=rule_id),)
     )
     normalized_evidence = evidence or {"certified_close": "2026-07-27"}
     if evidence is None and not normalized_observations:
@@ -189,10 +187,13 @@ def test_anomaly_scan_creation_idempotence_and_evidence_change(tmp_path) -> None
     assert case.state == "open"
     assert case.occurrence_count == 1
     assert case.new_value == {"accepted_rows": 0}
-    assert store.record_anomaly_scan(
-        _scan("scan-1"),
-        now=BASE_TIME - timedelta(hours=1),
-    ) == opened
+    assert (
+        store.record_anomaly_scan(
+            _scan("scan-1"),
+            now=BASE_TIME - timedelta(hours=1),
+        )
+        == opened
+    )
     with sqlite3.connect(store.path) as connection:
         assert connection.execute(
             "SELECT recorded_at FROM anomaly_scans WHERE scan_id = 'scan-1'"
@@ -200,8 +201,7 @@ def test_anomaly_scan_creation_idempotence_and_evidence_change(tmp_path) -> None
     assert [event["event_type"] for event in store.anomaly_case_events(case.case_id)] == ["opened"]
 
     unchanged = _record(
-        store,
-        _scan("scan-2", source_boundary_at=BASE_TIME + timedelta(minutes=1))
+        store, _scan("scan-2", source_boundary_at=BASE_TIME + timedelta(minutes=1))
     )[0]
     assert unchanged.case_id == case.case_id
     assert unchanged.occurrence_count == 1
@@ -215,7 +215,7 @@ def test_anomaly_scan_creation_idempotence_and_evidence_change(tmp_path) -> None
             "scan-3",
             source_boundary_at=BASE_TIME + timedelta(minutes=2),
             observations=(changed_observation,),
-        )
+        ),
     )[0]
     assert changed.case_id == case.case_id
     assert changed.severity == "high"
@@ -256,7 +256,7 @@ def test_anomaly_scan_id_and_fingerprint_conflicts_are_atomic(tmp_path) -> None:
                         subject_id="issuer-other",
                     ),
                 ),
-            )
+            ),
         )
 
     assert store.anomaly_case(case.case_id).occurrence_count == 1
@@ -311,7 +311,7 @@ def test_anomaly_acknowledge_resolve_defer_and_reopen(tmp_path) -> None:
             "scan-2",
             source_boundary_at=BASE_TIME + timedelta(minutes=3),
             observations=(_observation(new_count=2),),
-        )
+        ),
     )[0]
     assert reopened.state == "open"
     assert reopened.owner is None
@@ -487,7 +487,7 @@ def test_corrected_outcome_requires_later_clean_scan_and_regression_reopens(
             observations=(),
             scope=wrong_scope,
             rule_id=rule_id,
-        )
+        ),
     )
     with pytest.raises(ValueError, match="scope does not match"):
         store.resolve_anomaly(
@@ -505,7 +505,7 @@ def test_corrected_outcome_requires_later_clean_scan_and_regression_reopens(
             source_boundary_at=BASE_TIME + timedelta(minutes=3),
             observations=(),
             rule_id=rule_id,
-        )
+        ),
     )
     resolved = store.resolve_anomaly(
         case.case_id,
@@ -538,7 +538,7 @@ def test_corrected_outcome_requires_later_clean_scan_and_regression_reopens(
             source_boundary_at=BASE_TIME + timedelta(minutes=5),
             observations=original_scan.observations,
             rule_id=rule_id,
-        )
+        ),
     )[0]
     assert regression.state == "open"
     assert regression.owner is None
@@ -566,7 +566,7 @@ def test_anomaly_evidence_is_redacted_bounded_and_append_only(tmp_path) -> None:
                 ),
             ),
             evidence={"session_token": secret, "safe": "retained"},
-        )
+        ),
     )[0]
 
     assert case.evidence == {
@@ -607,7 +607,7 @@ def test_anomaly_evidence_is_redacted_bounded_and_append_only(tmp_path) -> None:
                 "scan-nan",
                 evidence={"not_a_number": float("nan")},
                 source_boundary_at=BASE_TIME + timedelta(minutes=1),
-            )
+            ),
         )
     with pytest.raises(ValueError, match=f"{MAX_PAYLOAD_BYTES}-byte evidence limit"):
         _record(
@@ -616,7 +616,7 @@ def test_anomaly_evidence_is_redacted_bounded_and_append_only(tmp_path) -> None:
                 "scan-oversized",
                 evidence={"payload": "x" * MAX_PAYLOAD_BYTES},
                 source_boundary_at=BASE_TIME + timedelta(minutes=2),
-            )
+            ),
         )
     with sqlite3.connect(store.path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM anomaly_scans").fetchone() == (1,)
@@ -708,10 +708,7 @@ def test_schema_v4_migration_preserves_existing_incident_and_adds_case_ledger(
             ).fetchall()
         } == {"anomaly_scans", "anomaly_cases", "anomaly_case_events"}
         scan_columns = {
-            row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(anomaly_scans)"
-            ).fetchall()
+            row[1] for row in connection.execute("PRAGMA table_info(anomaly_scans)").fetchall()
         }
         assert {
             "source_boundary_at",
@@ -720,9 +717,7 @@ def test_schema_v4_migration_preserves_existing_incident_and_adds_case_ledger(
         } <= scan_columns
         event_columns = {
             row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(anomaly_case_events)"
-            ).fetchall()
+            for row in connection.execute("PRAGMA table_info(anomaly_case_events)").fetchall()
         }
         assert "event_sequence" in event_columns
         assert "completed_at" not in scan_columns
@@ -740,9 +735,9 @@ def test_existing_schema_v5_without_event_sequence_remains_readable(tmp_path) ->
     assert reopened_store.anomaly_case(original.case_id) == original
     with sqlite3.connect(path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (7,)
-        assert connection.execute(
-            "SELECT event_sequence FROM anomaly_case_events"
-        ).fetchall() == [(1,)]
+        assert connection.execute("SELECT event_sequence FROM anomaly_case_events").fetchall() == [
+            (1,)
+        ]
 
 
 def test_schema_v5_migration_refuses_a_preserved_noncanonical_case(tmp_path) -> None:
@@ -766,9 +761,7 @@ def test_schema_v5_migration_refuses_a_preserved_noncanonical_case(tmp_path) -> 
         assert connection.execute("PRAGMA user_version").fetchone() == (5,)
         event_columns = {
             row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(anomaly_case_events)"
-            ).fetchall()
+            for row in connection.execute("PRAGMA table_info(anomaly_case_events)").fetchall()
         }
         assert "event_sequence" not in event_columns
 
@@ -926,10 +919,9 @@ def test_read_only_anomaly_views_are_repeated_stable_zero_write_reads(
     for _ in range(3):
         assert read_only.anomaly_cases(unresolved_only=True) == [case]
         assert read_only.anomaly_case(case.case_id) == case
-        assert [
-            event["event_type"]
-            for event in read_only.anomaly_case_events(case.case_id)
-        ] == ["opened"]
+        assert [event["event_type"] for event in read_only.anomaly_case_events(case.case_id)] == [
+            "opened"
+        ]
         assert read_only.anomaly_summary()["unresolved"] == 1
 
     assert {

@@ -4,12 +4,20 @@ from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
+from aios.ingest.universe import UniverseEvent
 from aios.storage.store import Store
 from aios.universe_change import capture_universe_change_state
 from aios.universe_change_activation import (
     ACTIVATION_POLICY_VERSION,
+    _addition_ticker,
     _apply_activation_transaction,
+    _deletion_ticker,
+    _load_reference_projection,
     _mutate_reference_state,
+    _validate_event_batch,
+    _validate_staged_prices,
     parse_ivv_holdings,
 )
 
@@ -362,3 +370,191 @@ def test_atomic_activation_receipt_reopens_and_paper_is_untouched(tmp_path: Path
     assert [row["ticker"] for row in current.payload["members"]] == ["AAA", "FERG"]
     assert result.paper_mutated is False
     assert result.broker_used is False
+
+
+# ---------------------------------------------------------------------------
+# `prepare_sp500_constituent_activation` was originally hardcoded end-to-end
+# for the exact EA-to-FERG event: literal ticker string comparisons in event,
+# reference, and price validation meant no other addition/deletion pair could
+# ever be prepared. These tests prove the generalized helpers accept an
+# arbitrary reviewed ticker pair and still reject a mismatched one, rather
+# than trusting that "tests pass" when no test ever exercised a second event.
+# ---------------------------------------------------------------------------
+
+
+def _event(ticker: str, action: str, *, effective: str, known: str, source: str) -> UniverseEvent:
+    return UniverseEvent(
+        universe_id="sp500",
+        ticker=ticker,
+        effective_date=date.fromisoformat(effective),
+        action=action,
+        known_date=date.fromisoformat(known),
+        source=source,
+    )
+
+
+def test_validate_event_batch_accepts_an_arbitrary_addition_deletion_pair() -> None:
+    source = "https://press.spglobal.com/example-release"
+    events = [
+        _event("AVB", "deletion", effective="2026-08-18", known="2026-08-13", source=source),
+        _event("RDDT", "addition", effective="2026-08-18", known="2026-08-13", source=source),
+    ]
+    projection = _validate_event_batch(
+        events,
+        official_release_url=source,
+        expected_effective_date=date(2026, 8, 18),
+    )
+    assert _addition_ticker(projection) == "RDDT"
+    assert _deletion_ticker(projection) == "AVB"
+
+
+def test_validate_event_batch_rejects_two_additions() -> None:
+    source = "https://press.spglobal.com/example-release"
+    events = [
+        _event("RDDT", "addition", effective="2026-08-18", known="2026-08-13", source=source),
+        _event("AVB", "addition", effective="2026-08-18", known="2026-08-13", source=source),
+    ]
+    with pytest.raises(ValueError, match="exactly one official addition"):
+        _validate_event_batch(
+            events,
+            official_release_url=source,
+            expected_effective_date=date(2026, 8, 18),
+        )
+
+
+def test_validate_event_batch_rejects_same_ticker_on_both_sides() -> None:
+    source = "https://press.spglobal.com/example-release"
+    events = [
+        _event("RDDT", "deletion", effective="2026-08-18", known="2026-08-13", source=source),
+        _event("RDDT", "addition", effective="2026-08-18", known="2026-08-13", source=source),
+    ]
+    with pytest.raises(ValueError, match="exactly one official addition"):
+        _validate_event_batch(
+            events,
+            official_release_url=source,
+            expected_effective_date=date(2026, 8, 18),
+        )
+
+
+def test_validate_event_batch_rejects_wrong_release_url() -> None:
+    events = [
+        _event(
+            "AVB",
+            "deletion",
+            effective="2026-08-18",
+            known="2026-08-13",
+            source="https://press.spglobal.com/example-release",
+        ),
+        _event(
+            "RDDT",
+            "addition",
+            effective="2026-08-18",
+            known="2026-08-13",
+            source="https://press.spglobal.com/a-different-release",
+        ),
+    ]
+    with pytest.raises(ValueError, match="exactly one official addition"):
+        _validate_event_batch(
+            events,
+            official_release_url="https://press.spglobal.com/example-release",
+            expected_effective_date=date(2026, 8, 18),
+        )
+
+
+def test_validate_staged_prices_checks_the_given_ticker_not_a_literal() -> None:
+    rows = [
+        {
+            "date": "2026-08-18",
+            "ticker": "RDDT",
+            "security_id": "aios:bounded:sp500:rddt",
+            "source": "yfinance",
+            "close": 100.0,
+            "adj_close": 100.0,
+            "volume": 1,
+        }
+    ]
+    result = _validate_staged_prices(
+        rows, ticker="RDDT", start=date(2026, 8, 18), end=date(2026, 8, 19)
+    )
+    assert result["rows"] == 1
+
+    # Rows correctly labeled for a different ticker than requested still fail.
+    with pytest.raises(ValueError, match="staged FERG prices"):
+        _validate_staged_prices(
+            rows, ticker="FERG", start=date(2026, 8, 18), end=date(2026, 8, 19)
+        )
+
+
+def _write_reference_batch(stem: Path, *, ticker: str, cik: str, effective: str) -> None:
+    issuer_id = f"aios:issuer:sec:{cik}"
+    security_id = f"aios:bounded:sp500:{ticker.lower()}"
+    end = date.fromisoformat(effective) + (date(2026, 8, 7) - date(2026, 8, 5))
+    end_iso = end.isoformat()
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    Path(f"{stem}_issuer_ciks.csv").write_text(
+        "issuer_id,canonical_name,canonical_ticker,cik,effective_start,effective_end,"
+        "verified_date,source\n"
+        f"{issuer_id},{ticker} Inc.,{ticker},{cik},{effective},{end_iso},{effective},"
+        f"https://data.sec.gov/submissions/CIK{cik}.json\n",
+        encoding="utf-8",
+    )
+    Path(f"{stem}_security_issuers.csv").write_text(
+        "security_id,issuer_id,effective_start,effective_end,verified_date,source\n"
+        f"{security_id},{issuer_id},{effective},{end_iso},{effective},"
+        f"https://data.sec.gov/submissions/CIK{cik}.json\n",
+        encoding="utf-8",
+    )
+    Path(f"{stem}_provider_symbols.csv").write_text(
+        "provider,provider_symbol,security_id,data_start,data_end,mapping_status,"
+        "verified_date,source\n"
+        f"yfinance,{ticker},{security_id},{effective},{end_iso},verified,{effective},"
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}\n",
+        encoding="utf-8",
+    )
+    sec_hash = "b" * 64
+    price_hash = "c" * 64
+    Path(f"{stem}_review.csv").write_text(
+        "ticker,security_id,issuer_id,cik,sec_name,sec_ticker,assignment_start,"
+        "assignment_end,provider,provider_symbol,provider_rows,provider_first_date,"
+        "provider_last_date,sec_payload_sha256,sec_history_sources,price_payload_sha256,"
+        "review_status,reason,verified_date,sec_source,provider_source\n"
+        f"{ticker},{security_id},{issuer_id},{cik},{ticker} Inc.,{ticker},{effective},"
+        f"{end_iso},yfinance,{ticker},2,{effective},{end_iso},{sec_hash},,{price_hash},"
+        f"accepted,,{effective},https://data.sec.gov/submissions/CIK{cik}.json,"
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}\n",
+        encoding="utf-8",
+    )
+
+
+def test_load_reference_projection_accepts_the_expected_ticker(tmp_path: Path) -> None:
+    stem = tmp_path / "reference_batch"
+    _write_reference_batch(stem, ticker="RDDT", cik="0009999999", effective="2026-08-18")
+    files = {
+        "issuer_ciks": Path(f"{stem}_issuer_ciks.csv"),
+        "security_issuers": Path(f"{stem}_security_issuers.csv"),
+        "provider_symbols": Path(f"{stem}_provider_symbols.csv"),
+        "review": Path(f"{stem}_review.csv"),
+    }
+    reference = _load_reference_projection(
+        files, expected_effective_date=date(2026, 8, 18), expected_ticker="RDDT"
+    )
+    assert reference["ticker"] == "RDDT"
+    assert reference["cik"] == "0009999999"
+
+
+def test_load_reference_projection_rejects_a_ticker_mismatch(tmp_path: Path) -> None:
+    stem = tmp_path / "reference_batch"
+    _write_reference_batch(stem, ticker="RDDT", cik="0009999999", effective="2026-08-18")
+    files = {
+        "issuer_ciks": Path(f"{stem}_issuer_ciks.csv"),
+        "security_issuers": Path(f"{stem}_security_issuers.csv"),
+        "provider_symbols": Path(f"{stem}_provider_symbols.csv"),
+        "review": Path(f"{stem}_review.csv"),
+    }
+    # A reference batch reviewed for RDDT must not be silently accepted when
+    # a different ticker (e.g. a stale FERG batch) is the one actually
+    # expected for this event.
+    with pytest.raises(ValueError, match="does not describe FERG"):
+        _load_reference_projection(
+            files, expected_effective_date=date(2026, 8, 18), expected_ticker="FERG"
+        )

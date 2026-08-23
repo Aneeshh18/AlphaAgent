@@ -240,9 +240,7 @@ def parse_fred_normalized_export(payload: bytes) -> list[dict[str, Any]]:
         if not isinstance(provider_row, dict):
             raise ValueError("FRED normalized export contains a non-object row")
         observation_date = date.fromisoformat(str(provider_row["date"])).isoformat()
-        release_date = date.fromisoformat(
-            str(provider_row["realtime_start"])
-        ).isoformat()
+        release_date = date.fromisoformat(str(provider_row["realtime_start"])).isoformat()
         value = float(provider_row["value"])
         key = (observation_date, release_date)
         if key in rows_by_key:
@@ -337,11 +335,7 @@ def fetch_treasury_yield_curve(
             "Treasury response escaped its requested year: "
             + ", ".join(str(year) for year in sorted(wrong_years))
         )
-    rows = [
-        row
-        for row in provider_rows
-        if date.fromisoformat(str(row["date"])) <= target
-    ]
+    rows = [row for row in provider_rows if date.fromisoformat(str(row["date"])) <= target]
     log.info(
         "treasury.yields_fetched",
         rows=len(rows),
@@ -368,9 +362,7 @@ def parse_treasury_yield_curve_csv(payload: bytes) -> list[dict[str, Any]]:
     required = {"Date", *TREASURY_TENORS}
     missing = sorted(required - field_map.keys())
     if missing:
-        raise ValueError(
-            "Treasury yield CSV is missing required columns: " + ", ".join(missing)
-        )
+        raise ValueError("Treasury yield CSV is missing required columns: " + ", ".join(missing))
 
     rows_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     tenor_rank = {series_id: rank for rank, series_id in enumerate(TREASURY_TENORS.values())}
@@ -389,9 +381,7 @@ def parse_treasury_yield_curve_csv(payload: bytes) -> list[dict[str, Any]]:
                     f"Treasury yield CSV row {row_number} has invalid {column}"
                 ) from exc
             if not math.isfinite(value) or value < 0.0 or value > 100.0:
-                raise ValueError(
-                    f"Treasury yield CSV row {row_number} has out-of-range {column}"
-                )
+                raise ValueError(f"Treasury yield CSV row {row_number} has out-of-range {column}")
             key = (series_id, observation_date.isoformat())
             if key in rows_by_key:
                 raise ValueError(
@@ -425,9 +415,7 @@ def _parse_treasury_date(value: object, row_number: int) -> date:
         try:
             return datetime.strptime(text, "%m/%d/%Y").date()
         except ValueError as exc:
-            raise ValueError(
-                f"Treasury yield CSV row {row_number} has invalid Date"
-            ) from exc
+            raise ValueError(f"Treasury yield CSV row {row_number} has invalid Date") from exc
 
 
 def _date_string(value: object) -> str:

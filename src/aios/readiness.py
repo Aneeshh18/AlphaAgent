@@ -203,9 +203,7 @@ def assess_us_readiness(
         )
     )
 
-    coverage = (
-        db.universe_data_coverage(rules.universe_id, decision_date) if member_count else []
-    )
+    coverage = db.universe_data_coverage(rules.universe_id, decision_date) if member_count else []
     price_covered = sum(bool(row["has_price_history"]) for row in coverage)
     fundamental_covered = sum(bool(row["has_pit_fundamentals"]) for row in coverage)
     _append_coverage_check(
@@ -252,15 +250,12 @@ def assess_us_readiness(
         ),
     )
 
-    benchmark_latest = _latest_action_safe_ticker_date(
-        db, rules.benchmark_ticker, decision_date
-    )
+    benchmark_latest = _latest_action_safe_ticker_date(db, rules.benchmark_ticker, decision_date)
     benchmark_age = (
         (decision_date - benchmark_latest).days if benchmark_latest is not None else None
     )
     benchmark_ok = (
-        benchmark_age is not None
-        and 0 <= benchmark_age <= rules.maximum_market_data_age_days
+        benchmark_age is not None and 0 <= benchmark_age <= rules.maximum_market_data_age_days
     )
     checks.append(
         ReadinessCheck(
@@ -303,9 +298,7 @@ def assess_us_readiness(
         )
     )
 
-    reviewed_from, reviewed_through = _broad_reviewed_price_bounds(
-        db, decision_date, rules
-    )
+    reviewed_from, reviewed_through = _broad_reviewed_price_bounds(db, decision_date, rules)
     universe_from = _earliest_universe_date(db, rules)
     universe_through = _latest_universe_coverage_date(db, decision_date, rules)
     certified_candidates = [

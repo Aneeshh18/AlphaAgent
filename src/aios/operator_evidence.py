@@ -18,6 +18,7 @@ from aios.daily import DAILY_JOB_NAME
 from aios.forward import (
     DEFAULT_FORWARD_RELATIVE_PATH,
     assess_forward_trial,
+    policy_file_hashes,
     read_forward_trial,
 )
 from aios.paper import (
@@ -65,18 +66,10 @@ def _latest_registered_record(
     records = [row for row in payload.get("proposals", []) if isinstance(row, dict)]
     if not records:
         return None
-    pending = [
-        row
-        for row in records
-        if str(row.get("proposal_id") or "") not in executed_ids
-    ]
+    pending = [row for row in records if str(row.get("proposal_id") or "") not in executed_ids]
     candidates = pending or records
     latest_date = max(str(row.get("decision_date") or "") for row in candidates)
-    latest = [
-        row
-        for row in candidates
-        if str(row.get("decision_date") or "") == latest_date
-    ]
+    latest = [row for row in candidates if str(row.get("decision_date") or "") == latest_date]
     if len(latest) != 1:
         raise ValueError(
             "active forward trial is ambiguous: multiple registered proposals "
@@ -113,9 +106,7 @@ def load_paper_monitor_evidence(
             "proposal_path": None,
             "proposal_payload_sha256": None,
             "forward": None,
-            "trial_path": _project_relative(
-                root, root / DEFAULT_FORWARD_RELATIVE_PATH
-            ),
+            "trial_path": _project_relative(root, root / DEFAULT_FORWARD_RELATIVE_PATH),
             "trial_payload_sha256": None,
         }
 
@@ -143,15 +134,25 @@ def load_paper_monitor_evidence(
             trial_document = read_forward_trial(trial_path)
             trial_sha256 = trial_document.payload_sha256
             records = [
-                row
-                for row in trial_document.payload.get("proposals", [])
-                if isinstance(row, dict)
+                row for row in trial_document.payload.get("proposals", []) if isinstance(row, dict)
             ]
             # Validate every registered path before calling the frozen forward
             # assessor, which reads all registered proposal documents.
             for registered in records:
                 _record_path(root, registered)
             status = assess_forward_trial(root, trial_path, account_path)
+            frozen_policy_files = trial_document.payload["policy_files"]
+            if not isinstance(frozen_policy_files, dict):
+                raise ValueError("forward trial policy files are invalid")
+            current_policy_files = policy_file_hashes(
+                root,
+                policy_files=tuple(frozen_policy_files),
+            )
+            changed_policy_files = sorted(
+                relative
+                for relative, frozen_sha256 in frozen_policy_files.items()
+                if current_policy_files.get(relative) != frozen_sha256
+            )
             if requested_proposal_path is None:
                 record = _latest_registered_record(
                     trial_document.payload,
@@ -160,9 +161,7 @@ def load_paper_monitor_evidence(
             else:
                 requested = Path(requested_proposal_path)
                 requested = (
-                    requested.resolve()
-                    if requested.is_absolute()
-                    else (root / requested).resolve()
+                    requested.resolve() if requested.is_absolute() else (root / requested).resolve()
                 )
                 record = next(
                     (
@@ -177,11 +176,12 @@ def load_paper_monitor_evidence(
                         "requested proposal is not registered in the active forward trial"
                     )
             forward = {
-                "ready": status.ready,
-                "policy_unchanged": status.policy_unchanged,
+                "ready": status.ready and not changed_policy_files,
+                "policy_unchanged": status.policy_unchanged and not changed_policy_files,
                 "trial_id": status.trial_id,
                 "registered_proposals": status.registered_proposals,
                 "issues": list(status.issues),
+                "changed_policy_files": changed_policy_files,
             }
             if record is not None:
                 selected_proposal_path = _record_path(root, record)
@@ -199,8 +199,7 @@ def load_paper_monitor_evidence(
                     str(proposal_payload.get("proposal_id")) in executed_ids
                 )
                 proposal_payload["account_matches_proposal"] = (
-                    proposal_payload.get("account_id")
-                    == account_document.payload.get("account_id")
+                    proposal_payload.get("account_id") == account_document.payload.get("account_id")
                     and proposal_payload.get("account_payload_sha256")
                     == account_document.payload_sha256
                 )
@@ -281,9 +280,7 @@ def _operations_unavailable(path: Path, error: str) -> dict[str, Any]:
         "latest_anomaly_scan": None,
         "daily_cycle": None,
         "notifications": [],
-        "notification_summary": {
-            state: 0 for state in sorted(NOTIFICATION_STATES)
-        },
+        "notification_summary": {state: 0 for state in sorted(NOTIFICATION_STATES)},
         "notification_page": _page_metadata(limit=0, returned=0, total=0),
         "notification_route": None,
         "error": error,
@@ -313,6 +310,17 @@ def _empty_anomaly_case_summary() -> dict[str, int]:
         "unresolved": 0,
         "critical_unresolved": 0,
         "high_unresolved": 0,
+        # Reviewed-and-deferred cases stay counted in "unresolved" above for
+        # visibility (still tracked, still shown, still need eventual real
+        # correction), but they no longer count toward "blocking_*": an
+        # owner already reviewed a deferred case and recorded why it cannot
+        # be corrected from evidence right now (for example, an issuer's own
+        # SEC filing carries an internally implausible figure with no
+        # available replacement value), so it should not freeze prospective
+        # operations the same way a never-reviewed open/acknowledged case
+        # does. See OPEN_DECISIONS.md 3.4.
+        "blocking_unresolved": 0,
+        "critical_blocking_unresolved": 0,
         "total": 0,
         "affected_subjects": 0,
     }
@@ -418,9 +426,7 @@ def load_operations_evidence_read_only(
                     """
                 ).fetchall()
             }
-            missing_incident_triggers = sorted(
-                REQUIRED_INCIDENT_TRIGGERS - incident_triggers
-            )
+            missing_incident_triggers = sorted(REQUIRED_INCIDENT_TRIGGERS - incident_triggers)
             if missing_incident_triggers:
                 return _operations_unavailable(
                     resolved,
@@ -447,9 +453,7 @@ def load_operations_evidence_read_only(
                     summary["unproven_resolved"] += 1
                 elif proof_status == "invalid":
                     summary["invalid_resolution_proof"] += 1
-                operationally_blocking = bool(
-                    projection["operationally_blocking"]
-                )
+                operationally_blocking = bool(projection["operationally_blocking"])
                 if operationally_blocking:
                     summary["operational_blocking"] += 1
                     if severity == "critical":
@@ -477,13 +481,9 @@ def load_operations_evidence_read_only(
                             else None
                         ),
                         "resolved_at": (
-                            str(row["resolved_at"])
-                            if row["resolved_at"] is not None
-                            else None
+                            str(row["resolved_at"]) if row["resolved_at"] is not None else None
                         ),
-                        "notifications_enabled": bool(
-                            row["notifications_enabled"]
-                        ),
+                        "notifications_enabled": bool(row["notifications_enabled"]),
                         **projection,
                     }
                 )
@@ -563,14 +563,10 @@ def load_operations_evidence_read_only(
                         field="anomaly case suggested checks",
                     ),
                     "disposition": (
-                        str(row["disposition"])
-                        if row["disposition"] is not None
-                        else None
+                        str(row["disposition"]) if row["disposition"] is not None else None
                     ),
                     "resolution_note": (
-                        str(row["resolution_note"])
-                        if row["resolution_note"] is not None
-                        else None
+                        str(row["resolution_note"]) if row["resolution_note"] is not None else None
                     ),
                     "resolution_actor": (
                         str(row["resolution_actor"])
@@ -578,14 +574,10 @@ def load_operations_evidence_read_only(
                         else None
                     ),
                     "resolved_at": (
-                        str(row["resolved_at"])
-                        if row["resolved_at"] is not None
-                        else None
+                        str(row["resolved_at"]) if row["resolved_at"] is not None else None
                     ),
                     "next_review_at": (
-                        str(row["next_review_at"])
-                        if row["next_review_at"] is not None
-                        else None
+                        str(row["next_review_at"]) if row["next_review_at"] is not None else None
                     ),
                     "last_scan_id": str(row["last_scan_id"]),
                 }
@@ -611,6 +603,10 @@ def load_operations_evidence_read_only(
                         anomaly_case_summary["critical_unresolved"] += count
                     if severity == "high":
                         anomaly_case_summary["high_unresolved"] += count
+                if state not in ("resolved", "deferred"):
+                    anomaly_case_summary["blocking_unresolved"] += count
+                    if severity == "critical":
+                        anomaly_case_summary["critical_blocking_unresolved"] += count
             affected_subjects = connection.execute(
                 """
                 SELECT COUNT(*) AS count
@@ -621,9 +617,7 @@ def load_operations_evidence_read_only(
                 )
                 """
             ).fetchone()
-            anomaly_case_summary["affected_subjects"] = int(
-                affected_subjects["count"]
-            )
+            anomaly_case_summary["affected_subjects"] = int(affected_subjects["count"])
             anomaly_case_page = _page_metadata(
                 limit=anomaly_case_limit,
                 returned=len(anomaly_cases),
@@ -641,20 +635,12 @@ def load_operations_evidence_read_only(
                 {
                     "scan_id": str(anomaly_scan["scan_id"]),
                     "payload_sha256": str(anomaly_scan["payload_sha256"]),
-                    "rule_bundle_version": str(
-                        anomaly_scan["rule_bundle_version"]
-                    ),
+                    "rule_bundle_version": str(anomaly_scan["rule_bundle_version"]),
                     "scope": str(anomaly_scan["scope"]),
-                    "source_boundary_sha256": str(
-                        anomaly_scan["source_boundary_sha256"]
-                    ),
-                    "source_boundary_at": str(
-                        anomaly_scan["source_boundary_at"]
-                    ),
+                    "source_boundary_sha256": str(anomaly_scan["source_boundary_sha256"]),
+                    "source_boundary_at": str(anomaly_scan["source_boundary_at"]),
                     "recorded_at": str(anomaly_scan["recorded_at"]),
-                    "recorded_sequence": int(
-                        anomaly_scan["recorded_sequence"]
-                    ),
+                    "recorded_sequence": int(anomaly_scan["recorded_sequence"]),
                     "observation_count": int(anomaly_scan["observation_count"]),
                     "evidence": _read_json_object(
                         anomaly_scan["evidence_json"],
@@ -686,9 +672,7 @@ def load_operations_evidence_read_only(
                     "target_session": str(job["target_session"]),
                     "started_at": str(job["started_at"]),
                     "finished_at": (
-                        str(job["finished_at"])
-                        if job["finished_at"] is not None
-                        else None
+                        str(job["finished_at"]) if job["finished_at"] is not None else None
                     ),
                     "owner_pid": int(job["owner_pid"]),
                     "owner_boot_id": str(job["owner_boot_id"]),
@@ -721,14 +705,10 @@ def load_operations_evidence_read_only(
                     "notification_id": str(row["notification_id"]),
                     "idempotency_key": str(row["idempotency_key"]),
                     "incident_id": (
-                        str(row["incident_id"])
-                        if row["incident_id"] is not None
-                        else None
+                        str(row["incident_id"]) if row["incident_id"] is not None else None
                     ),
                     "source_event_id": (
-                        str(row["source_event_id"])
-                        if row["source_event_id"] is not None
-                        else None
+                        str(row["source_event_id"]) if row["source_event_id"] is not None else None
                     ),
                     "route_activation_id": (
                         str(row["route_activation_id"])
@@ -755,9 +735,7 @@ def load_operations_evidence_read_only(
                     "available_at": str(row["available_at"]),
                     "attempt_count": int(row["attempt_count"]),
                     "lease_token": (
-                        str(row["lease_token"])
-                        if row["lease_token"] is not None
-                        else None
+                        str(row["lease_token"]) if row["lease_token"] is not None else None
                     ),
                     "lease_expires_at": (
                         str(row["lease_expires_at"])
@@ -765,9 +743,7 @@ def load_operations_evidence_read_only(
                         else None
                     ),
                     "delivered_at": (
-                        str(row["delivered_at"])
-                        if row["delivered_at"] is not None
-                        else None
+                        str(row["delivered_at"]) if row["delivered_at"] is not None else None
                     ),
                     "dead_lettered_at": (
                         str(row["dead_lettered_at"])
@@ -775,16 +751,12 @@ def load_operations_evidence_read_only(
                         else None
                     ),
                     "last_error_type": (
-                        str(row["last_error_type"])
-                        if row["last_error_type"] is not None
-                        else None
+                        str(row["last_error_type"]) if row["last_error_type"] is not None else None
                     ),
                 }
                 for row in notification_rows
             ]
-            notification_summary = {
-                state: 0 for state in sorted(NOTIFICATION_STATES)
-            }
+            notification_summary = {state: 0 for state in sorted(NOTIFICATION_STATES)}
             for row in connection.execute(
                 """
                 SELECT state, COUNT(*) AS count
@@ -815,14 +787,10 @@ def load_operations_evidence_read_only(
                     "state": str(route["state"]),
                     "config_fingerprint": str(route["config_fingerprint"]),
                     "enabled_at": (
-                        str(route["enabled_at"])
-                        if route["enabled_at"] is not None
-                        else None
+                        str(route["enabled_at"]) if route["enabled_at"] is not None else None
                     ),
                     "disabled_at": (
-                        str(route["disabled_at"])
-                        if route["disabled_at"] is not None
-                        else None
+                        str(route["disabled_at"]) if route["disabled_at"] is not None else None
                     ),
                     "updated_at": str(route["updated_at"]),
                 }

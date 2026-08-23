@@ -1,7 +1,7 @@
 # Open decisions and outstanding work
 
-Status date: **2026-08-15**, revised after implementation and read-only live
-review of the revenue, identity, detector and corporate-action policy work.
+Status date: **2026-08-17**, revised after the receipt-routed Company Facts
+refresh, detector-v2 ledger scan, and current research/operations preflight.
 
 ## 0. Corrections to the first version of this document
 
@@ -142,11 +142,11 @@ rollover as unregistered governed proposals.
 
 | # | Decision | Why it matters |
 |---|---|---|
-| 2.1 | **Do not roll over the drifted predecessor.** Validation and exact-date research readiness pass, and operations are verified, but preflight blocks paper recording/proposal creation because frozen policy files changed | The successor must be a deliberate prospective restart under the approved policy release, not a rollover used to bypass revenue, account or frozen-bundle governance |
+| 2.1 | **RESOLVED: retire the drifted predecessor only through a deliberate prospective restart.** Do not roll over, rehash or backfill it. The restart remains blocked while 95 data-review cases are unresolved | Restart is the only approved transition onto the new frozen policy; it must pass independent research and operations gates and cannot be used to bypass evidence review |
 | 2.2 | Keep the Tiingo MNST mapping? (§1.1) | Reverting restores a known-wrong price |
 | 2.3 | **RESOLVED: simulated fills remain manual** (§1.2) | The scheduled service carries no confirmation flag |
-| 2.4 | **Re-review Company Facts v4 before any activation or prospective trial restart.** | The revenue-only precedence correction invalidated the prior review hash, and current live/source state no longer passes the activation preview |
-| 2.5 | **Restart onto unique paper account identity?** | New accounts are fixed; existing account/proposal artifacts remain unchanged until a deliberate restart |
+| 2.4 | **RESOLVED for this release: fresh Company Facts v4 review completed; do not prepare or activate it.** | The post-repair preview is 0/500 eligible, so the prior review cannot authorize activation |
+| 2.5 | **APPROVED conditionally: restart onto a unique paper account only after every independent preflight blocker is cleared.** | New accounts are fixed, but 95 unresolved data-review cases currently block the restart; existing account/proposal artifacts remain unchanged |
 | 2.6 | India: send the two drafted NSE emails, and/or buy Twelve Data at $29/mo? | Both drafted and researched; nothing spent, nothing sent |
 | 2.7 | Pre-2023 constituent history: import the verified 2023 H1 manifest? | Not ready alone — needs identities, prices and fundamentals for seven departed names first (SIVB, SBNY, FRC, LUMN, DISH, VNO, PKI) |
 | 2.8 | How much further to simplify the dashboard? | I made two changes with clear justification and stopped. Remaining density (repeated header chips, four-KPI rows on every page) is a judgment call about your daily workflow |
@@ -181,19 +181,42 @@ revenue, a read-only recheck of the union of all v3 receipts at the original
 A second read-only check at 2026-08-15 found **0/500 eligible**: 471 were
 withheld for `failed_ingest` and 29 for `ambiguous_identity`, at review hash
 `e4b936b8cc7cc9b89233743c2313d60ccfc44eaebb24e18e58d4b6545204a769`.
-These checks published no plan and performed no activation, database, paper,
-provider, or broker mutation. Fresh clean source/reference evidence and a new
-500/500 review are required before approval can be reconsidered.
+The root cause was scheduler parser selection, not a legitimate v3-to-v2
+policy reversal: `ingest_issuer` still defaulted to v2 after the accepted v3
+receipts had made v3 active. The relation-shrink guard protected 471 issuers,
+but 29 warning relations could still replace their v3 state. The source fix
+now derives the active parser per issuer from the ordered accepted receipt
+chain (`v2 -> v3 -> v4`) and rechecks that exact parser in the final storage
+transaction, so an activation race or stale caller fails closed. Fresh v4
+capture is supported only after a v4 receipt exists.
+
+The repair is now live-proven. A verified backup at
+`backups/aios-20260817T140021Z-d5c2b3f7` preceded a clean 500/500 refresh,
+which committed 1,126,574 current v3 rows with zero failures and repaired the
+exact 26 stale predecessor keys. Corrected filings and daily managed services
+then completed successfully, and the three research-side incidents were
+resolved from producer evidence.
+
+That proof does not authorize v4. The fresh 2026-08-17 read-only preview is
+still **0/500 eligible**, all `ambiguous_identity`, with plan SHA-256
+`353622789eeac3378ac38fc99ad865073d4e3342cd5a5bd7711b9d7ba60a8d92`.
+The exact 2026-08-14 decision-date view also fails closed on
+`unlineaged_current_relation`. No v4 plan was prepared, published or activated,
+and no paper state was changed.
 
 ### 3.2 `share_count_jump` filing-vintage defect — fixed in detector v2
 
 The rule now compares the latest available period from consecutive filing
 dates, then separately checks contradictions inside one filing date. It does
 not use `prices.split_ratio`: that field came from a provider price-continuity
-factor and is not legal share-count evidence. The measured result moved from
-41 findings/25 issuers to 35/33; HON's three cross-vintage artifacts collapse
-to the one real approximately -50.6% change. Existing ledger cases are not
-silently rewritten and need a fresh recorded scan before disposition.
+factor and is not legal share-count evidence. The earlier read-only estimate
+moved from 41 findings/25 issuers to 35/33, but that estimate is superseded by
+the required recorded scan. Detector-v2 scan
+`dqs-09af911e9e2ffda3f3c784cb173161fc` now leaves **95 open cases**: 73 high
+and 22 medium. The review population contains 29 non-positive observations,
+34 inter-vintage comparisons, and 32 intra-vintage contradictions. HON's three
+old cross-vintage artifacts collapse to the one real approximately -50.6%
+change. Nothing was auto-dispositioned.
 
 ### 3.3 HON price-adjustment normalization is separately wrong
 
@@ -208,13 +231,18 @@ cannot honestly claim source replay for the historical repair.
 
 ### 3.4 Historical data cases hard-block prospective simulation
 
-This caused the deadlock that kept cash unallocated for weeks. Operations is
-`available` only at **zero** unresolved cases; rollover needs operations
-available; rollover is the only path that closes an expired proposal; an
-unresolved proposal blocks the next one. A 2009 Citigroup finding blocked a
-2026 simulation. Either the gate should separate current-decision-date
-findings from historical backlog, or the backlog must be kept at zero
-forever.
+The current policy intentionally makes operations `available` only at **zero**
+unresolved cases. The recorded detector-v2 scan therefore blocks proposal,
+stress, paper and restart actions while its 95 cases remain open. Factor reads
+now withhold non-positive share counts instead of turning them into market-cap,
+enterprise-value or Piotroski inputs, but that defensive behavior does not
+dispose or waive a case.
+
+Separating current-decision-date findings from historical backlog would change
+which unresolved evidence permits a paper decision. That governance change is
+not inferred from the restart approval and requires fresh explicit owner
+authorization after its risk boundary is reviewed. Until then, all unresolved
+cases continue to fail closed.
 
 ### 3.5 `account_id` collision — fixed for new accounts
 
@@ -240,6 +268,12 @@ prospective restart in decision 2.5.
   review, not a target for copying.
 - **`readiness.py`** hardcodes "S&P 500" in detail strings regardless of
   universe. Cosmetic; frozen file.
+- **Prospective restart is independently preflight-gated.** The command checks
+  research and operations evidence before proposal creation and again before
+  replacing the trial. It may tolerate only the exact
+  `frozen_forward_policy_drift` incident that the restart itself resolves;
+  every data-review case, unrelated incident, evidence failure or truncated
+  blocker list still refuses the mutation.
 
 ---
 
@@ -270,26 +304,32 @@ These are not bugs. They are what the evidence says.
 
 ## 5. Verified state after this policy release
 
-- Exact-date research readiness is **READY through 2026-08-13**: 503 members,
-  503/503 identities, filings, price histories and reviewed current prices.
-- Database validation has zero hard failures and three visible warning
-  categories: 146,941 historical price rows predate reviewed corporate-action
-  metadata, 1,477 retained ingest outcomes are failures, and 16 are zero-row
-  ingests. The receipt-bound attestation passes both persisted set-hash
-  encodings and the dated IVV/event checks.
-- `preflight --json` visibly reports `component_source_mode` as
-  `reconciled_divergence` with activation ID, event delta, evidence basis and
-  eight-day age.
-- Operations are **verified**: the latest guarded workflow succeeded and
-  preflight reports zero unresolved incidents and zero data-review cases.
-- The registered proposal is expired. Retrospective filling remains blocked,
-  and no rollover or fill was run during this release.
-- Forward trial `us-qv-forward-3587abb5dbb5` is now correctly **DRIFTED**:
-  `paper.py` and other frozen policy files changed, so proposal creation, paper
-  recording and stress review fail closed. The full suite passes 1,349 tests;
-  release-code Ruff and `git diff --check` are clean.
+- Exact-date research readiness is **READY through 2026-08-14**: 503 members
+  with 503/503 identities, filings, price histories and reviewed current
+  prices. Database validation has zero hard failures; historical warning
+  families remain visible.
+- Fresh receipt-bound attestation `uca-a07845f1b97a40e6b2b2d3f6f2eebb40`
+  reports the FERG/EA `reconciled_divergence` explicitly and still satisfies
+  the one-event-only component policy.
+- The Company Facts v3 refresh completed 500/500 with 1,126,574 current rows
+  and zero failures. Daily and filings services succeeded, and the three
+  research-side incidents were reconciled from fresh producer evidence.
+- Operations are **blocked**, not verified: detector-v2 scan
+  `dqs-09af911e9e2ffda3f3c784cb173161fc` has 95 unresolved cases, and incident
+  `inc-1dbdff62216b4387aa6faac41e9922a9` records the frozen forward-policy
+  drift. Research remains available; proposal, stress, paper and restart
+  capabilities fail closed.
+- The paper account remains $100,000 simulated cash with zero holdings and
+  zero executions. No rollover, restart, proposal publication, v4 activation
+  or fill was performed during this release.
+- Forward trial `us-qv-forward-3587abb5dbb5` remains correctly **DRIFTED**.
+  The source suite passes 1,372 tests. Ruff lint, bytecode compilation and
+  diff whitespace checks pass. Repository-wide Ruff formatting is not claimed:
+  the existing baseline still reports 107 files that would be reformatted.
 
-The next action is owner review of decisions 2.4 and 2.5: whether to activate
-the exact reviewed Company Facts v4 scope, then start a prospective trial on a
-new unique account identity under this frozen-policy release. Do not roll over
-the drifted predecessor, and do not backfill or record a retrospective fill.
+The next governed action is evidence review and disposition of the 95 cases.
+Any proposal to separate historical backlog from current-decision blockers is
+a separate owner decision. Only after unrelated blockers are cleared may the
+approved confirmed restart create a prospective trial on a unique account.
+Do not activate Company Facts v4, roll over or rehash the predecessor, or
+record a retrospective fill.

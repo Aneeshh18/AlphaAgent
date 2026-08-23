@@ -118,12 +118,10 @@ def test_v3_rejects_entity_shares_filed_before_period_end() -> None:
         }
     )
 
-    rows, rejected, context_rejections, storage_conflicts = (
-        edgar._companyfacts_provider_rows(
-            payload,
-            1,
-            taxonomy_aware=True,
-        )
+    rows, rejected, context_rejections, storage_conflicts = edgar._companyfacts_provider_rows(
+        payload,
+        1,
+        taxonomy_aware=True,
     )
 
     assert rows == []
@@ -203,9 +201,7 @@ def test_parser_version_dispatch_keeps_v2_replay_distinct_from_v3() -> None:
     assert edgar.COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION == (
         "sec-companyfacts-v2-storage-safe-v1"
     )
-    assert edgar.COMPANYFACTS_PARSER_VERSION == (
-        "sec-companyfacts-v2-storage-safe-v2"
-    )
+    assert edgar.COMPANYFACTS_PARSER_VERSION == ("sec-companyfacts-v2-storage-safe-v2")
     assert edgar.COMPANYFACTS_NEXT_PARSER_VERSION == "sec-companyfacts-v3"
     assert (
         _replay_snapshot(

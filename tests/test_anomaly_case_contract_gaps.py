@@ -67,9 +67,7 @@ def _scan(
     *,
     observations: tuple[AnomalyObservation, ...],
     source_boundary_at: datetime = BASE_TIME,
-    executed_rules: tuple[str, ...] = (
-        "sec_fundamentals_coverage_missing@1.0.0",
-    ),
+    executed_rules: tuple[str, ...] = ("sec_fundamentals_coverage_missing@1.0.0",),
     rule_bundle_version: str = "sec-coverage-v1",
     scope: str = SCOPE,
     include_clearance_proof: bool = True,
@@ -153,13 +151,9 @@ def _consumed_snapshot_boundary_evidence(
         "evidence_observed_through": boundary_at.isoformat(),
         "temporal_mode": "retrospective_review_no_backfill",
         "ingest_log_timestamp_basis": "legacy_host_local_not_used_for_ordering",
-        "source_boundary_basis": (
-            "max_utc_received_at_of_snapshots_consumed_by_scan"
-        ),
+        "source_boundary_basis": ("max_utc_received_at_of_snapshots_consumed_by_scan"),
         "source_boundary_policy": SEC_SOURCE_BOUNDARY_POLICY_V2,
-        "source_boundary_policy_transition": (
-            SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2
-        ),
+        "source_boundary_policy_transition": (SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2),
         "source_boundary_proof": {
             "used_snapshot_count": count,
             "used_snapshot_set_sha256": _sha("consumed-snapshot-set"),
@@ -458,14 +452,17 @@ def test_anomaly_scan_orders_fractional_seconds_as_instants(tmp_path) -> None:
         )
 
     assert _counts(path) == (0, 0, 0)
-    assert store.record_anomaly_scan(
-        _scan(
-            "scan-fractionally-valid",
-            source_boundary_at=BASE_TIME + timedelta(microseconds=400),
-            observations=(),
-        ),
-        now=BASE_TIME + timedelta(microseconds=500),
-    ) == ()
+    assert (
+        store.record_anomaly_scan(
+            _scan(
+                "scan-fractionally-valid",
+                source_boundary_at=BASE_TIME + timedelta(microseconds=400),
+                observations=(),
+            ),
+            now=BASE_TIME + timedelta(microseconds=500),
+        )
+        == ()
+    )
     assert _counts(path) == (1, 0, 0)
 
 
@@ -496,9 +493,7 @@ def test_legacy_sec_boundary_can_upgrade_once_to_consumed_snapshot_policy(
             observations=(_observation(marker="consumed", scope=policy_scope),),
             rule_bundle_version="us-equity-data-quality.v1",
             scope=policy_scope,
-            extra_evidence=_consumed_snapshot_boundary_evidence(
-                corrected_boundary
-            ),
+            extra_evidence=_consumed_snapshot_boundary_evidence(corrected_boundary),
         ),
         now=BASE_TIME + timedelta(minutes=4),
     )[0]
@@ -520,9 +515,7 @@ def test_legacy_sec_boundary_can_upgrade_once_to_consumed_snapshot_policy(
             ).fetchone()[0]
         )
     assert evidence["source_boundary_policy"] == SEC_SOURCE_BOUNDARY_POLICY_V2
-    assert evidence["source_boundary_policy_transition"] == (
-        SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2
-    )
+    assert evidence["source_boundary_policy_transition"] == (SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2)
 
 
 def test_consumed_snapshot_boundary_policy_never_regresses(tmp_path) -> None:
@@ -551,14 +544,10 @@ def test_consumed_snapshot_boundary_policy_never_regresses(tmp_path) -> None:
             _scan(
                 "scan-policy-v2-regressed",
                 source_boundary_at=regressed_boundary,
-                observations=(
-                    _observation(marker="regressed-v2", scope=policy_scope),
-                ),
+                observations=(_observation(marker="regressed-v2", scope=policy_scope),),
                 rule_bundle_version="us-equity-data-quality.v1",
                 scope=policy_scope,
-                extra_evidence=_consumed_snapshot_boundary_evidence(
-                    regressed_boundary
-                ),
+                extra_evidence=_consumed_snapshot_boundary_evidence(regressed_boundary),
             ),
             now=BASE_TIME + timedelta(minutes=3),
         )
@@ -612,14 +601,10 @@ def test_boundary_policy_upgrade_rejects_forged_legacy_contract(
             _scan(
                 "scan-rejected-policy-upgrade",
                 source_boundary_at=corrected_boundary,
-                observations=(
-                    _observation(marker="rejected", scope=policy_scope),
-                ),
+                observations=(_observation(marker="rejected", scope=policy_scope),),
                 rule_bundle_version="us-equity-data-quality.v1",
                 scope=policy_scope,
-                extra_evidence=_consumed_snapshot_boundary_evidence(
-                    corrected_boundary
-                ),
+                extra_evidence=_consumed_snapshot_boundary_evidence(corrected_boundary),
             ),
             now=BASE_TIME + timedelta(minutes=4),
         )
@@ -687,10 +672,7 @@ def test_failed_multi_observation_scan_rolls_back_earlier_new_case(tmp_path) -> 
     path = tmp_path / "operations.sqlite3"
     store = AlertStore(path)
     existing = _observation(subject_id="issuer-original")
-    original_case = _record(
-        store,
-        _scan("scan-seed", observations=(existing,))
-    )[0]
+    original_case = _record(store, _scan("scan-seed", observations=(existing,)))[0]
     new_first = _observation(subject_id="issuer-new")
     conflicting_last = replace(existing, subject_id="issuer-different")
 
@@ -701,7 +683,7 @@ def test_failed_multi_observation_scan_rolls_back_earlier_new_case(tmp_path) -> 
                 "scan-atomic-failure",
                 source_boundary_at=BASE_TIME + timedelta(minutes=1),
                 observations=(conflicting_last, new_first),
-            )
+            ),
         )
 
     assert _counts(path) == (1, 1, 1)
@@ -710,10 +692,7 @@ def test_failed_multi_observation_scan_rolls_back_earlier_new_case(tmp_path) -> 
 
 def test_material_change_never_downgrades_case_severity(tmp_path) -> None:
     store = AlertStore(tmp_path / "operations.sqlite3")
-    opened = _record(
-        store,
-        _scan("scan-high", observations=(_observation(severity="high"),))
-    )[0]
+    opened = _record(store, _scan("scan-high", observations=(_observation(severity="high"),)))[0]
 
     changed = _record(
         store,
@@ -721,25 +700,20 @@ def test_material_change_never_downgrades_case_severity(tmp_path) -> None:
             "scan-low",
             source_boundary_at=BASE_TIME + timedelta(minutes=1),
             observations=(_observation(marker="changed", severity="low"),),
-        )
+        ),
     )[0]
 
     assert changed.case_id == opened.case_id
     assert changed.severity == "high"
     assert changed.occurrence_count == 2
-    assert store.anomaly_case_events(opened.case_id)[0]["event_type"] == (
-        "evidence_changed"
-    )
+    assert store.anomaly_case_events(opened.case_id)[0]["event_type"] == ("evidence_changed")
 
 
 def test_new_evidence_keeps_acknowledged_owner_but_invalidates_stale_review_hash(
     tmp_path,
 ) -> None:
     store = AlertStore(tmp_path / "operations.sqlite3")
-    opened = _record(
-        store,
-        _scan("scan-opened", observations=(_observation(),))
-    )[0]
+    opened = _record(store, _scan("scan-opened", observations=(_observation(),)))[0]
     acknowledged = store.acknowledge_anomaly(
         opened.case_id,
         owner="data-ops",
@@ -754,16 +728,14 @@ def test_new_evidence_keeps_acknowledged_owner_but_invalidates_stale_review_hash
             "scan-changed",
             source_boundary_at=BASE_TIME + timedelta(minutes=2),
             observations=(_observation(marker="changed"),),
-        )
+        ),
     )[0]
 
     assert changed.state == "acknowledged"
     assert changed.owner == "data-ops"
     assert changed.acknowledged_at == acknowledged.acknowledged_at
     assert changed.evidence_sha256 != acknowledged.evidence_sha256
-    assert store.anomaly_case_events(opened.case_id)[0]["event_type"] == (
-        "evidence_changed"
-    )
+    assert store.anomaly_case_events(opened.case_id)[0]["event_type"] == ("evidence_changed")
     with pytest.raises(ValueError, match="evidence changed after review"):
         store.resolve_anomaly(
             opened.case_id,
@@ -777,10 +749,7 @@ def test_acknowledgement_and_disposition_require_bounded_owner_and_note(
     tmp_path,
 ) -> None:
     store = AlertStore(tmp_path / "operations.sqlite3")
-    case = _record(
-        store,
-        _scan("scan-first", observations=(_observation(),))
-    )[0]
+    case = _record(store, _scan("scan-first", observations=(_observation(),)))[0]
 
     with pytest.raises(ValueError, match="owner is required"):
         store.acknowledge_anomaly(
@@ -817,9 +786,7 @@ def test_acknowledgement_and_disposition_require_bounded_owner_and_note(
 
     current = store.anomaly_case(case.case_id)
     assert current.state == "open"
-    assert [event["event_type"] for event in store.anomaly_case_events(case.case_id)] == [
-        "opened"
-    ]
+    assert [event["event_type"] for event in store.anomaly_case_events(case.case_id)] == ["opened"]
 
 
 @pytest.mark.parametrize(
@@ -842,7 +809,7 @@ def test_anomaly_evidence_refuses_non_json_values_atomically(
             _scan(
                 "scan-invalid-json",
                 observations=(_observation(evidence=invalid),),
-            )
+            ),
         )
 
     assert _counts(path) == (0, 0, 0)
@@ -857,10 +824,7 @@ def test_anomaly_comparison_values_must_be_json_objects(tmp_path) -> None:
     )
 
     with pytest.raises(ValueError, match="old value must be an object"):
-        _record(
-            store,
-            _scan("scan-invalid-old-value", observations=(invalid,))
-        )
+        _record(store, _scan("scan-invalid-old-value", observations=(invalid,)))
 
     assert _counts(path) == (0, 0, 0)
 
@@ -955,10 +919,7 @@ def test_remaining_history_mutations_are_rejected_by_append_only_triggers(
 ) -> None:
     path = tmp_path / "operations.sqlite3"
     store = AlertStore(path)
-    _record(
-        store,
-        _scan("scan-history", observations=(_observation(),))
-    )
+    _record(store, _scan("scan-history", observations=(_observation(),)))
 
     with (
         sqlite3.connect(path) as connection,
@@ -979,7 +940,7 @@ def test_case_reference_must_be_exact_or_a_unique_prefix(tmp_path) -> None:
                 _observation(subject_id="issuer-one"),
                 _observation(subject_id="issuer-two"),
             ),
-        )
+        ),
     )
     first, second = cases
     unique_prefix = next(
@@ -1026,13 +987,11 @@ def test_summary_counts_every_state_and_distinct_unresolved_subject(tmp_path) ->
                 "sec_fundamentals_coverage_missing@1.0.0",
                 "sec_fundamentals_mapping_missing@1.0.0",
             ),
-        )
+        ),
     )
     by_subject = {case.subject_id: case for case in cases}
     acknowledged = next(
-        case
-        for case in cases
-        if case.rule_id == "sec_fundamentals_mapping_missing"
+        case for case in cases if case.rule_id == "sec_fundamentals_mapping_missing"
     )
     deferred = by_subject["issuer-deferred"]
     resolved = by_subject["issuer-resolved"]

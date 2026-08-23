@@ -136,7 +136,9 @@ def _piotroski_f_score(
     prior_assets = fc.metric_value(store, ticker, prior_as_of, "total_assets", False)
     prior_ca = fc.metric_value(store, ticker, prior_as_of, "current_assets", False)
     prior_cl = fc.metric_value(store, ticker, prior_as_of, "current_liabilities", False)
-    prior_shares = fc.metric_value(store, ticker, prior_as_of, "shares_out", False)
+    prior_shares = fc.positive_number(
+        fc.metric_value(store, ticker, prior_as_of, "shares_out", False)
+    )
 
     # 5. Lower leverage (debt/assets falling)
     if (
@@ -163,7 +165,7 @@ def _piotroski_f_score(
         if (current_assets / current_liabilities) > (prior_ca / prior_cl):
             score += 1
     # 7. No new equity issuance (shares not growing)
-    if shares_out is not None and prior_shares is not None and prior_shares > 0:
+    if shares_out is not None and prior_shares is not None:
         evaluated += 1
         # Allow tiny noise (< 1% growth = buyback noise). Genuine issuance > 1%.
         if shares_out <= prior_shares * 1.01:
@@ -272,7 +274,7 @@ def compute_quality(
     debt_total = fc.metric_value(store, ticker, as_of, "debt_total", False)
     current_assets = fc.metric_value(store, ticker, as_of, "current_assets", False)
     current_liabilities = fc.metric_value(store, ticker, as_of, "current_liabilities", False)
-    shares_out = fc.metric_value(store, ticker, as_of, "shares_out", False)
+    shares_out = fc.positive_number(fc.metric_value(store, ticker, as_of, "shares_out", False))
 
     for name, val in {
         "ttm_revenue": snap.ttm_revenue,
@@ -443,7 +445,7 @@ def compute_quality_financials(
             None,
             None,
             None,
-            fc.metric_value(store, ticker, as_of, "shares_out", False),
+            fc.positive_number(fc.metric_value(store, ticker, as_of, "shares_out", False)),
         )
 
     snap.inputs_complete = len(missing) == 0

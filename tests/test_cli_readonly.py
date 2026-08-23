@@ -274,9 +274,7 @@ def test_forward_rollover_preview_is_read_only_and_machine_readable(
     monkeypatch.setattr("aios.forward_rollover.preview_forward_rollover", preview)
     monkeypatch.setattr(
         "aios.forward_rollover.persist_forward_rollover_plan",
-        lambda *_args, **_kwargs: pytest.fail(
-            "plan persistence requires explicit --write-plan"
-        ),
+        lambda *_args, **_kwargs: pytest.fail("plan persistence requires explicit --write-plan"),
     )
     monkeypatch.setattr(
         cli,
@@ -319,11 +317,7 @@ def test_forward_rollover_preview_writes_only_an_explicit_stable_plan(
             "read_only": True,
         },
     )
-    artifact = (
-        tmp_path
-        / "data/reports/forward_rollovers/plans"
-        / f"{'a' * 64}.json"
-    )
+    artifact = tmp_path / "data/reports/forward_rollovers/plans" / f"{'a' * 64}.json"
     captured: list[tuple[Path, object]] = []
 
     monkeypatch.setattr(cli, "settings", SimpleNamespace(project_root=tmp_path))

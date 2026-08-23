@@ -662,13 +662,9 @@ def test_issuer_owner_resolution_ignores_when_it_was_reviewed(tmp_path) -> None:
         store.upsert_reference_identities(issuers, ciks, owners, providers)
 
         assert store.issuer_id_for_security(SECURITY_ID, "2024-07-04") == ISSUER_ID
-        assert store.has_later_verified_issuer_assignment(
-            SECURITY_ID, "2024-07-04"
-        )
+        assert store.has_later_verified_issuer_assignment(SECURITY_ID, "2024-07-04")
         assert store.issuer_id_for_security(SECURITY_ID, "2024-07-05") == ISSUER_ID
-        assert not store.has_later_verified_issuer_assignment(
-            SECURITY_ID, "2024-07-05"
-        )
+        assert not store.has_later_verified_issuer_assignment(SECURITY_ID, "2024-07-05")
         before = store.universe_identity_labels("demo", "2024-07-04")[0]
         after = store.universe_identity_labels("demo", "2024-07-05")[0]
         assert before["issuer_id"] == ISSUER_ID
@@ -1239,19 +1235,15 @@ def test_price_routes_ignore_when_the_provider_mapping_was_reviewed(
 
         for as_of in ("2024-07-02", "2024-07-05"):
             scalar_latest = store.latest_price("NEW", as_of)
-            batch_latest = store.pit_factor_latest_prices_batch(
-                ["NEW"], as_of
-            )["NEW"]
+            batch_latest = store.pit_factor_latest_prices_batch(["NEW"], as_of)["NEW"]
             assert scalar_latest is not None, as_of
             assert batch_latest is not None, as_of
             assert batch_latest["close"] == scalar_latest["close"] == 101.0, as_of
 
-            scalar_history = store.pit_factor_price_history(
-                "NEW", as_of, observations=2
-            )
-            assert store.pit_factor_price_histories_batch(
-                ["NEW"], as_of, observations=2
-            ) == {"NEW": scalar_history}
+            scalar_history = store.pit_factor_price_history("NEW", as_of, observations=2)
+            assert store.pit_factor_price_histories_batch(["NEW"], as_of, observations=2) == {
+                "NEW": scalar_history
+            }
             assert len(scalar_history) == 2, as_of
 
             coverage = store.universe_data_coverage("demo", as_of)[0]
@@ -1696,7 +1688,7 @@ def test_ingest_issuer_uses_reviewed_cik_and_tags_rows(monkeypatch, tmp_path):
                     "payload_sha256": "e" * 64,
                     "adapter_name": "edgar",
                     "adapter_version": "v1",
-                    "parser_version": "sec-companyfacts-v2",
+                    "parser_version": edgar.COMPANYFACTS_PARSER_VERSION,
                     "parsed_row_count": 1,
                     "parsed_rows_sha256": rowset_sha256,
                     "parsed_rows_rejected": 0,

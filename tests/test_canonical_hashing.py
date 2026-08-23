@@ -101,19 +101,13 @@ def test_activation_composes_the_shared_contract_with_json_safe() -> None:
     Its payloads carry dates, so it normalizes first. On JSON-native input it
     must still produce exactly the shared bytes.
     """
-    assert universe_change_activation._canonical_json(FIXTURE) == canonical_json(
-        FIXTURE
-    )
+    assert universe_change_activation._canonical_json(FIXTURE) == canonical_json(FIXTURE)
     dated = {"day": date(2026, 8, 7), "pair": (1, 2)}
-    assert universe_change_activation._canonical_json(dated) == canonical_json(
-        json_safe(dated)
-    )
+    assert universe_change_activation._canonical_json(dated) == canonical_json(json_safe(dated))
 
 
 def test_universe_change_hash_matches_the_shared_contract() -> None:
-    assert universe_change._canonical_payload_sha256(FIXTURE) == canonical_sha256(
-        FIXTURE
-    )
+    assert universe_change._canonical_payload_sha256(FIXTURE) == canonical_sha256(FIXTURE)
 
 
 def test_hosted_export_hash_matches_the_shared_contract() -> None:

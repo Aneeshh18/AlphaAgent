@@ -293,9 +293,7 @@ def parse_yfinance_normalized_export_v4(payload: bytes) -> list[dict[str, Any]]:
         row["split_normalization_factor"] = 1.0
         row["corporate_action_review_id"] = None
         row["corporate_action_review_status"] = (
-            "provider_reported_none"
-            if provider_factor == 1.0
-            else "unreviewed_provider_action"
+            "provider_reported_none" if provider_factor == 1.0 else "unreviewed_provider_action"
         )
     return rows
 
@@ -343,26 +341,24 @@ def _parse_yfinance_normalized_export(
             raise ValueError(f"yfinance export contains an incomplete session: {row_date}")
         seen_dates.add(row_date)
         row = {
-                "ticker": ticker,
-                "date": row_date.isoformat(),
-                "open": _f(provider_row.get("open")),
-                "high": _f(provider_row.get("high")),
-                "low": _f(provider_row.get("low")),
-                "close": _f(provider_row.get("close")),
-                "adj_close": _f(provider_row.get("adj_close")),
-                "volume": (
-                    int(provider_row["volume"])
-                    if provider_row.get("volume") is not None
-                    else None
-                ),
-                "dividends": _f(provider_row.get("dividends")) or 0.0,
-                "split_ratio": _f(provider_row.get("stock_splits")) or 1.0,
-                "actions_complete": True,
-                "close_split_adjusted": True,
-                "split_normalization_factor": None,
-                "split_normalization_through": normalization_through.isoformat(),
-                "source": "yfinance",
-            }
+            "ticker": ticker,
+            "date": row_date.isoformat(),
+            "open": _f(provider_row.get("open")),
+            "high": _f(provider_row.get("high")),
+            "low": _f(provider_row.get("low")),
+            "close": _f(provider_row.get("close")),
+            "adj_close": _f(provider_row.get("adj_close")),
+            "volume": (
+                int(provider_row["volume"]) if provider_row.get("volume") is not None else None
+            ),
+            "dividends": _f(provider_row.get("dividends")) or 0.0,
+            "split_ratio": _f(provider_row.get("stock_splits")) or 1.0,
+            "actions_complete": True,
+            "close_split_adjusted": True,
+            "split_normalization_factor": None,
+            "split_normalization_through": normalization_through.isoformat(),
+            "source": "yfinance",
+        }
         if repair_ohlc_envelope:
             row["ohlc_envelope_adjusted"] = _repair_yfinance_ohlc_envelope(row)
         rows.append(row)
@@ -380,9 +376,7 @@ def _parse_yfinance_normalized_export(
         normalization_through + timedelta(days=1),
     )
     return [
-        row
-        for row in rows
-        if requested_start <= date.fromisoformat(row["date"]) < completed_end
+        row for row in rows if requested_start <= date.fromisoformat(row["date"]) < completed_end
     ]
 
 
@@ -398,8 +392,7 @@ def _repair_yfinance_ohlc_envelope(row: dict[str, Any]) -> bool:
 
     values = [row.get(field) for field in ("open", "high", "low", "close")]
     if any(
-        value is None or not math.isfinite(float(value)) or float(value) <= 0
-        for value in values
+        value is None or not math.isfinite(float(value)) or float(value) <= 0 for value in values
     ):
         return False
     open_value, high_value, low_value, close_value = (float(value) for value in values)
@@ -466,9 +459,7 @@ def fetch_stooq(
     )
     http = get_http()
     payload = (
-        http.get_bytes(url, raw_snapshot=snapshot)
-        if snapshot is not None
-        else http.get_bytes(url)
+        http.get_bytes(url, raw_snapshot=snapshot) if snapshot is not None else http.get_bytes(url)
     )
     provider_rows = parse_stooq_daily_csv(payload)
     if store is not None and ingest_run_id is not None:
@@ -636,9 +627,7 @@ def fetch_tiingo(
     rows: list[dict] = []
     for provider_row in provider_rows:
         row_date = date.fromisoformat(str(provider_row["date"]))
-        if row_date >= end_date or (
-            requested_start is not None and row_date < requested_start
-        ):
+        if row_date >= end_date or (requested_start is not None and row_date < requested_start):
             continue
         rows.append(
             {
@@ -712,9 +701,7 @@ def parse_tiingo_eod_response(payload: bytes) -> list[dict[str, Any]]:
             "low": low_value,
             "close": close_value,
             "adj_close": adjusted_close,
-            "volume": _strict_optional_int(
-                raw.get("volume"), f"{row_label} volume"
-            ),
+            "volume": _strict_optional_int(raw.get("volume"), f"{row_label} volume"),
             "dividends": dividends,
             "split_ratio": split_ratio,
         }
@@ -1164,10 +1151,7 @@ def _exact_price_role(
     start: str | None,
     end: str | None,
 ) -> str:
-    return (
-        f"prices:{provider}:{ticker.upper()}:"
-        f"{start or 'default'}:{end or 'default'}"
-    )
+    return f"prices:{provider}:{ticker.upper()}:{start or 'default'}:{end or 'default'}"
 
 
 def _as_date(value: date | str) -> date:

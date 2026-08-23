@@ -182,9 +182,12 @@ def prepare_sp500_constituent_activation(
         official_release_url=official_release_url,
         expected_effective_date=expected_effective_date,
     )
+    addition_ticker = _addition_ticker(event_projection)
+    deletion_ticker = _deletion_ticker(event_projection)
     reference = _load_reference_projection(
         source_files,
         expected_effective_date=expected_effective_date,
+        expected_ticker=addition_ticker,
     )
     source_hashes = {
         label: {
@@ -218,8 +221,11 @@ def prepare_sp500_constituent_activation(
         holdings_as_of = date.fromisoformat(holdings["as_of"])
         if not expected_effective_date <= holdings_as_of <= date.today():
             raise ValueError("IVV reconciliation is not post-effective and current")
-        if "FERG" not in holdings["tickers"] or "EA" in holdings["tickers"]:
-            raise ValueError("IVV reconciliation does not confirm the EA-to-FERG event")
+        if addition_ticker not in holdings["tickers"] or deletion_ticker in holdings["tickers"]:
+            raise ValueError(
+                f"IVV reconciliation does not confirm the {deletion_ticker}-to-"
+                f"{addition_ticker} event"
+            )
         holdings_snapshot = _one_snapshot(
             store, holdings_run_id, "post_event_holdings_reconciliation"
         )
@@ -235,7 +241,7 @@ def prepare_sp500_constituent_activation(
 
         mapping = reference["provider"]
         assignment = {
-            "ticker": "FERG",
+            "ticker": addition_ticker,
             "effective_start": expected_effective_date,
             "effective_end": date.fromisoformat(mapping["data_end"]),
         }
@@ -251,12 +257,15 @@ def prepare_sp500_constituent_activation(
         price_rows = relabel_provider_price_rows(raw_prices, mapping, [assignment])
         price_review = _validate_staged_prices(
             price_rows,
+            ticker=addition_ticker,
             start=date.fromisoformat(mapping["data_start"]),
             end=date.fromisoformat(mapping["data_end"]),
         )
         if price_review["sha256"] != reference["review"]["price_payload_sha256"]:
-            raise ValueError("staged FERG price fingerprint changed from reviewed manifest")
-        price_snapshot = _one_snapshot(store, price_run_id, "prices:FERG")
+            raise ValueError(
+                f"staged {addition_ticker} price fingerprint changed from reviewed manifest"
+            )
+        price_snapshot = _one_snapshot(store, price_run_id, f"prices:{addition_ticker}")
         store.record_ingest(
             run_id=price_run_id,
             source="yfinance:reviewed-identity",
@@ -272,7 +281,7 @@ def prepare_sp500_constituent_activation(
         )
 
         fundamental_rows, fundamental_meta = extract_fundamentals(
-            "FERG",
+            addition_ticker,
             int(reference["cik"]),
             issuer_id=reference["issuer_id"],
             security_id=reference["security_id"],
@@ -281,12 +290,12 @@ def prepare_sp500_constituent_activation(
             snapshot_project_root=root,
             companyfacts_parser_version=COMPANYFACTS_LEGACY_PARSER_VERSION,
         )
+        # Fundamentals for the entering member are always deferred to a separate
+        # governed review, whether or not the legacy parser produced ambiguous
+        # economic-key groups for this issuer specifically (it did for FERG; it
+        # need not for every future entrant). This activation stages identity and
+        # price evidence only and never commits fundamentals rows.
         duplicate_groups = _duplicate_fundamental_groups(fundamental_rows)
-        if not duplicate_groups:
-            raise ValueError(
-                "FERG fundamentals no longer match the reviewed pending condition; "
-                "a separate parser review is required"
-            )
         submissions_snapshot = _one_snapshot(store, fundamental_run_id, "submissions")
         submissions_payload = _read_staged_snapshot(
             store=store,
@@ -298,9 +307,13 @@ def prepare_sp500_constituent_activation(
         try:
             submissions_document = json.loads(submissions_payload)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("staged FERG SEC submissions payload is invalid JSON") from exc
+            raise ValueError(
+                f"staged {addition_ticker} SEC submissions payload is invalid JSON"
+            ) from exc
         if _sha256(submissions_document) != reference["review"]["sec_payload_sha256"]:
-            raise ValueError("staged FERG SEC identity payload changed from reviewed manifest")
+            raise ValueError(
+                f"staged {addition_ticker} SEC identity payload changed from reviewed manifest"
+            )
         companyfacts_snapshot = _one_snapshot(store, fundamental_run_id, "companyfacts")
         store.record_ingest(
             run_id=fundamental_run_id,
@@ -372,12 +385,8 @@ def prepare_sp500_constituent_activation(
             "duplicate_economic_key_groups": len(duplicate_groups),
             "duplicate_economic_keys_sha256": _sha256(duplicate_groups),
             "parser_rejections": {
-                "future_period": int(
-                    fundamental_meta.get("rows_rejected_future_period") or 0
-                ),
-                "unsupported_context": int(
-                    fundamental_meta.get("rows_rejected_context") or 0
-                ),
+                "future_period": int(fundamental_meta.get("rows_rejected_future_period") or 0),
+                "unsupported_context": int(fundamental_meta.get("rows_rejected_context") or 0),
                 "storage_conflict": int(
                     fundamental_meta.get("rows_rejected_storage_conflict") or 0
                 ),
@@ -439,11 +448,7 @@ def prepare_sp500_constituent_activation(
         "plan_sha256": plan_sha256,
         "plan": core,
     }
-    plan_path = (
-        root
-        / "data/reports/universe_changes/plans"
-        / f"{plan_sha256}.json"
-    )
+    plan_path = root / "data/reports/universe_changes/plans" / f"{plan_sha256}.json"
     publish_text_write_once(plan_path, _canonical_json(envelope), mode=0o600)
     return UniverseChangePreparation(
         plan_path=plan_path,
@@ -526,9 +531,10 @@ def verify_universe_change_activation_receipts(store: Store) -> None:
             payload = json.loads(str(row["activation_payload_json"]))
         except json.JSONDecodeError as exc:
             raise RuntimeError("universe activation receipt is not JSON") from exc
-        if not isinstance(payload, dict) or _canonical_json(payload) != row[
-            "activation_payload_json"
-        ]:
+        if (
+            not isinstance(payload, dict)
+            or _canonical_json(payload) != row["activation_payload_json"]
+        ):
             raise RuntimeError("universe activation receipt is not canonical")
         if _sha256(payload) != row["activation_payload_sha256"]:
             raise RuntimeError("universe activation receipt payload hash is invalid")
@@ -578,8 +584,10 @@ def _require_receipt_lineage(store: Store, payload: dict[str, Any]) -> None:
     reference = payload.get("reference")
     changes = payload.get("change_rows")
     prices = payload.get("price_rows")
-    if not isinstance(reference, dict) or not isinstance(changes, list) or not isinstance(
-        prices, list
+    if (
+        not isinstance(reference, dict)
+        or not isinstance(changes, list)
+        or not isinstance(prices, list)
     ):
         raise RuntimeError("universe activation receipt evidence is incomplete")
     if not store.query(
@@ -681,8 +689,7 @@ def _require_receipt_lineage(store: Store, payload: dict[str, Any]) -> None:
             or row.get("close_split_adjusted") is not True
             or row.get("split_normalization_factor") is None
             or float(row["split_normalization_factor"]) <= 0
-            or str(row.get("source"))
-            not in {"yfinance", "yfinance:ohlc-envelope-v1"}
+            or str(row.get("source")) not in {"yfinance", "yfinance:ohlc-envelope-v1"}
             for row in stored_prices
         )
     ):
@@ -826,12 +833,12 @@ def _apply_activation_transaction(
             "effective_date": base["effective_date"],
             "prior_coverage_through": base["prior_coverage_through"],
             "target_coverage_through": base["requested_coverage_through"],
-            "official_detail_snapshot_id": evidence_by_role[
-                "candidate_release_detail_000"
-            ]["snapshot_id"],
-            "component_snapshot_id": evidence_by_role[
-                "independent_component_snapshot"
-            ]["snapshot_id"],
+            "official_detail_snapshot_id": evidence_by_role["candidate_release_detail_000"][
+                "snapshot_id"
+            ],
+            "component_snapshot_id": evidence_by_role["independent_component_snapshot"][
+                "snapshot_id"
+            ],
             "before_member_set_sha256": base["before_member_set_sha256"],
             "after_member_set_sha256": after.member_set_sha256,
             "before_state_sha256": base["before_state_sha256"],
@@ -1128,12 +1135,10 @@ def _mutate_reference_state(
         "cik_extended": len(unchanged_issuers),
         "cik_deleted": 0 if deleted_issuer in unchanged_issuers else 1,
         "provider_extended": sum(
-            row["security_id"] in unchanged_security
-            for row in before.payload["provider_symbols"]
+            row["security_id"] in unchanged_security for row in before.payload["provider_symbols"]
         ),
         "provider_deleted": sum(
-            row["security_id"] == deleted_security
-            for row in before.payload["provider_symbols"]
+            row["security_id"] == deleted_security for row in before.payload["provider_symbols"]
         ),
     }
     if counts != expected_counts:
@@ -1270,12 +1275,28 @@ def _mutate_reference_state(
             VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     CAST(? AS DATE), ?, now())
             """,
-            tuple(row.get(field) for field in (
-                "ticker", "security_id", "provider_symbol", "date", "open", "high",
-                "low", "close", "adj_close", "volume", "dividends", "split_ratio",
-                "actions_complete", "close_split_adjusted", "split_normalization_factor",
-                "split_normalization_through", "source",
-            )),
+            tuple(
+                row.get(field)
+                for field in (
+                    "ticker",
+                    "security_id",
+                    "provider_symbol",
+                    "date",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                    "adj_close",
+                    "volume",
+                    "dividends",
+                    "split_ratio",
+                    "actions_complete",
+                    "close_split_adjusted",
+                    "split_normalization_factor",
+                    "split_normalization_through",
+                    "source",
+                )
+            ),
         )
     counts.update(
         {
@@ -1355,9 +1376,7 @@ def _predict_after_state(
                 after = capture_universe_change_state(
                     store=store,
                     universe_id="sp500",
-                    coverage_through=date.fromisoformat(
-                        base_plan["requested_coverage_through"]
-                    ),
+                    coverage_through=date.fromisoformat(base_plan["requested_coverage_through"]),
                     expected_member_count=expected_member_count,
                 )
             finally:
@@ -1431,9 +1450,7 @@ def _verify_live_cas(root: Path, database: Path, plan: dict[str, Any]) -> None:
         )
         if current.state_sha256 != base["before_state_sha256"]:
             raise ValueError("activation CAS rejected changed universe references")
-        if capture_paper_tree_state(root)["tree_sha256"] != plan["paper_state"][
-            "tree_sha256"
-        ]:
+        if capture_paper_tree_state(root)["tree_sha256"] != plan["paper_state"]["tree_sha256"]:
             raise ValueError("activation CAS rejected changed paper state")
         _verify_stage_evidence(store, root, plan)
     finally:
@@ -1523,7 +1540,7 @@ def _source_files(root: Path, *, event_path: Path, reference_stem: Path) -> dict
 
 
 def _load_reference_projection(
-    files: dict[str, Path], *, expected_effective_date: date
+    files: dict[str, Path], *, expected_effective_date: date, expected_ticker: str
 ) -> dict[str, Any]:
     review_path = files["review"]
     suffix = "_review.csv"
@@ -1539,27 +1556,29 @@ def _load_reference_projection(
         or len(batch["provider_rows"]) != 1
         or len(batch["review_rows"]) != 1
     ):
-        raise ValueError("FERG activation requires one complete accepted reference")
+        raise ValueError("activation requires exactly one complete accepted reference")
     issuer = _json_safe(batch["issuer_rows"][0])
     owner = _json_safe(batch["owner_rows"][0])
     provider = _json_safe(batch["provider_rows"][0])
     review = _json_safe(batch["review_rows"][0])
     if (
-        review["ticker"] != "FERG"
-        or issuer["canonical_ticker"] != "FERG"
-        or provider["provider_symbol"] != "FERG"
+        review["ticker"] != expected_ticker
+        or issuer["canonical_ticker"] != expected_ticker
+        or provider["provider_symbol"] != expected_ticker
         or date.fromisoformat(issuer["effective_start"]) != expected_effective_date
         or date.fromisoformat(owner["effective_start"]) != expected_effective_date
         or date.fromisoformat(provider["data_start"]) != expected_effective_date
         or review["review_status"] != "accepted"
     ):
-        raise ValueError("reviewed entering reference does not describe FERG at the event")
+        raise ValueError(
+            f"reviewed entering reference does not describe {expected_ticker} at the event"
+        )
     if not _SHA256.fullmatch(review["sec_payload_sha256"]) or not _SHA256.fullmatch(
         review["price_payload_sha256"]
     ):
         raise ValueError("reviewed entering reference lacks source fingerprints")
     return {
-        "ticker": "FERG",
+        "ticker": expected_ticker,
         "security_id": owner["security_id"],
         "issuer_id": owner["issuer_id"],
         "cik": issuer["cik"],
@@ -1583,46 +1602,61 @@ def _validate_event_batch(
         }
         for event in events
     ]
-    expected = {("EA", "deletion"), ("FERG", "addition")}
+    actions = sorted(row["action"] for row in projection)
+    tickers = {row["ticker"] for row in projection}
     if (
-        {(row["ticker"], row["action"]) for row in projection} != expected
-        or len(projection) != 2
+        len(projection) != 2
+        or actions != ["addition", "deletion"]
+        or len(tickers) != 2
         or any(row["effective_date"] != expected_effective_date.isoformat() for row in projection)
         or any(row["source"] != official_release_url for row in projection)
     ):
-        raise ValueError("event manifest must be the exact official EA-to-FERG replacement")
+        raise ValueError(
+            "event manifest must be exactly one official addition and one official "
+            "deletion, both at the expected effective date and official release"
+        )
     return sorted(projection, key=lambda row: (row["action"], row["ticker"]))
+
+
+def _addition_ticker(event_projection: list[dict[str, str]]) -> str:
+    additions = [row["ticker"] for row in event_projection if row["action"] == "addition"]
+    if len(additions) != 1:
+        raise ValueError("event manifest must contain exactly one addition")
+    return additions[0]
+
+
+def _deletion_ticker(event_projection: list[dict[str, str]]) -> str:
+    deletions = [row["ticker"] for row in event_projection if row["action"] == "deletion"]
+    if len(deletions) != 1:
+        raise ValueError("event manifest must contain exactly one deletion")
+    return deletions[0]
 
 
 def _compare_event_projections(
     official_rows: list[dict[str, str]], reviewed_rows: list[dict[str, str]]
 ) -> None:
-    official = {
-        (row["ticker"], row["action"], row["effective_date"]) for row in official_rows
-    }
-    reviewed = {
-        (row["ticker"], row["action"], row["effective_date"]) for row in reviewed_rows
-    }
+    official = {(row["ticker"], row["action"], row["effective_date"]) for row in official_rows}
+    reviewed = {(row["ticker"], row["action"], row["effective_date"]) for row in reviewed_rows}
     if official != reviewed:
         raise ValueError("reviewed event CSV disagrees with exact official announcement")
 
 
 def _validate_staged_prices(
-    rows: list[dict[str, Any]], *, start: date, end: date
+    rows: list[dict[str, Any]], *, ticker: str, start: date, end: date
 ) -> dict[str, Any]:
     dates = [date.fromisoformat(str(row["date"])) for row in rows]
     expected = us_equity_sessions(start, min(end, date.today()))
     if dates != expected or not rows:
-        raise ValueError("staged FERG prices do not cover every completed event session")
+        raise ValueError(f"staged {ticker} prices do not cover every completed event session")
     if any(
-        row.get("ticker") != "FERG"
+        row.get("ticker") != ticker
         or not row.get("security_id")
         or row.get("source") != "yfinance"
         or row.get("close") is None
         or float(row["close"]) <= 0
         for row in rows
     ):
-        raise ValueError("staged FERG prices violate identity or close requirements")
+        raise ValueError(f"staged {ticker} prices violate identity or close requirements")
     fingerprint = [
         {
             "date": day.isoformat(),
@@ -1744,9 +1778,7 @@ def _read_plan(root: Path, path: Path, expected_sha256: str) -> dict[str, Any]:
     return envelope
 
 
-def _under_root(
-    root: Path, path: Path, *, label: str, require_file: bool = True
-) -> Path:
+def _under_root(root: Path, path: Path, *, label: str, require_file: bool = True) -> Path:
     candidate = Path(path)
     resolved = candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
     try:
@@ -1765,8 +1797,10 @@ def _under_root(
 
 def _required_actor(actor: str) -> str:
     value = str(actor).strip()
-    if not value or len(value) > 80 or any(
-        not (character.isalnum() or character in "-_.:@") for character in value
+    if (
+        not value
+        or len(value) > 80
+        or any(not (character.isalnum() or character in "-_.:@") for character in value)
     ):
         raise ValueError("actor must contain 1-80 safe identity characters")
     return value

@@ -1,6 +1,6 @@
 # S&P 500 point-in-time universe provenance
 
-## Current operating extension — reviewed through 2026-08-03
+## Current operating extension — reviewed through 2026-08-14
 
 The original bounded 2023–2024 certification described below is still the
 reproducible base. The active database now also carries a reviewed current path:
@@ -15,16 +15,36 @@ reproducible base. The active database now also carries a reviewed current path:
 - reviewed reference batches 21–42 plus the consolidated current manifests
   extend issuer, SEC CIK, security-owner, and provider-symbol evidence for the
   2025-current additions/removals.
-- on the 2026-08-03 decision close, 503/503 members have stable security IDs,
-  500/503 have PIT filings, and 503/503 have current action-safe prices. SPY is
-  reviewed through the same close and required macro releases through
-  2026-08-03. `aios readiness` passes with zero hard integrity failures.
+- on the 2026-08-14 decision close, 503/503 members have stable security IDs,
+  PIT filings and current action-safe prices. SPY and mandatory macro evidence
+  reach the same close. `aios readiness` passes with zero hard integrity
+  failures;
+- receipt-bound attestation `uca-a07845f1b97a40e6b2b2d3f6f2eebb40`
+  visibly reconciles only the community source's stale EA/FERG state to the
+  accepted official event. It remains bounded to one outstanding event and
+  keeps IVV as corroboration, not membership authority.
 
 This current path does **not** turn the repository into a complete
 1996-present S&P announcement archive. Pre-August-2023 provenance and broader
 delisted histories remain separate long-history work.
 
-### Anomaly backlog worked down 45 → 16 (2026-08-13), all with primary evidence
+### Detector-v2 ledger boundary (2026-08-17)
+
+Recorded scan `dqs-09af911e9e2ffda3f3c784cb173161fc` supersedes the earlier
+read-only 35/33 estimate and leaves **95 open cases**: 73 high and 22 medium.
+The population contains 29 non-positive share observations, 34 inter-vintage
+comparisons and 32 intra-vintage contradictions. No case was automatically
+closed or rewritten.
+
+The factor layer now treats non-finite or non-positive shares as unavailable:
+Value withholds market capitalization and enterprise value, and Quality does
+not score the affected Piotroski share-change input. That contains downstream
+factor risk but does not prove the source record correct and does not dispose a
+ledger case. Under the current policy all 95 cases continue to block operations
+and paper use. Any future split between historical backlog and current-decision
+blockers requires separate explicit governance approval.
+
+### Prior v1 anomaly dispositions (2026-08-13), preserved as history
 
 The unresolved data-review backlog was not noise, and it was not closed to
 unblock anything. Each disposition below cites evidence read directly, and
@@ -65,8 +85,10 @@ values came from Yahoo price-continuity evidence and are not, by themselves,
 legal share multipliers. Detector v2 now avoids that source entirely and
 compares filing vintages directly.
 
-**16 remain open and are deliberately not closed.** HON's three cases are not
-detector-only findings: the stored 2026-06-29 price-adjustment ratio of 0.9535
+**At that v1 checkpoint, 16 remained open and were deliberately not closed.**
+This count is historical and is superseded by the detector-v2 ledger boundary
+above. HON's three cases are not detector-only findings: the stored 2026-06-29
+price-adjustment ratio of 0.9535
 does not encode the 1-for-2 reverse split. That is a separate
 corporate-action/price-normalization defect from the filing-vintage problem in
 `share_count_jump`. CSX 2020-12-31 has no split in that window. C, EXE, JCI,
@@ -1410,5 +1432,8 @@ issuer/CIK and provider windows moved together through August 13. The
 persistent validator independently reconstructed the live post-event set and
 inverse-applied the receipt event to reconstruct the pre-event component set;
 both the attestation's newline hashes and activation's canonical-list hashes
-matched. Exact-date research readiness passed afterward. Separate failed-job
-incidents remain operational blockers and were not waived by this attestation.
+matched. Exact-date research readiness passed afterward. The later fresh
+refresh and managed-service proof resolved the research-side incidents, but
+neither this
+attestation nor those service runs waive the 95 detector-v2 cases or the
+separate frozen-forward-policy-drift incident.

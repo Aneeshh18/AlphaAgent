@@ -251,10 +251,7 @@ def test_system_control_reads_real_independent_case_and_incident_history() -> No
     assert '"Open reviews"' in dashboard
     assert 'state["incident_summary"] = operations["incident_summary"]' in dashboard
     assert 'state["anomaly_cases"] = operations["anomaly_cases"]' in dashboard
-    assert (
-        'state["anomaly_case_summary"] = operations["anomaly_case_summary"]'
-        in dashboard
-    )
+    assert 'state["anomaly_case_summary"] = operations["anomaly_case_summary"]' in dashboard
     assert 'state["notification_summary"] = operations["notification_summary"]' in dashboard
     assert "External email is off. Incidents are still saved locally" in dashboard
     assert '"Email alerts"' in dashboard

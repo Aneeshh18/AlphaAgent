@@ -94,9 +94,7 @@ def section_header(
 
     description_html = f"<p>{escape(description)}</p>" if description else ""
     st.markdown(
-        '<div class="aios-section-header">'
-        f"<h2>{escape(title)}</h2>{description_html}"
-        "</div>",
+        f'<div class="aios-section-header"><h2>{escape(title)}</h2>{description_html}</div>',
         unsafe_allow_html=True,
     )
 
@@ -313,7 +311,7 @@ def render_specimen_list(rows: Sequence[Mapping[str, object]]) -> None:
             '<div class="aios-specimen-row">'
             f'<span class="aios-specimen-rank">No.{rank}</span>'
             '<span class="aios-specimen-name">'
-            f"{name} <span class=\"aios-specimen-symbol\">{symbol}</span>"
+            f'{name} <span class="aios-specimen-symbol">{symbol}</span>'
             "</span>"
             f'<span class="aios-specimen-sector">{sector}</span>'
             f'<span class="aios-specimen-target">{target}</span>'

@@ -97,9 +97,7 @@ def load_effective_spans_csv(path: str | Path) -> list[EffectiveSpan]:
                 raise ValueError(f"span CSV row {row_number} needs ticker")
             start_date = _parse_date(row["start_date"], "start_date", row_number)
             end_date = (
-                _parse_date(row["end_date"], "end_date", row_number)
-                if row["end_date"]
-                else None
+                _parse_date(row["end_date"], "end_date", row_number) if row["end_date"] else None
             )
             if end_date is not None and end_date <= start_date:
                 raise ValueError(f"span CSV row {row_number}: end_date must follow start_date")
@@ -161,17 +159,11 @@ def load_universe_events_csv(
                 raise ValueError(f"event CSV row {row_number} needs ticker")
             action = row["action"].casefold()
             if action not in {"addition", "deletion"}:
-                raise ValueError(
-                    f"event CSV row {row_number}: action must be Addition or Deletion"
-                )
-            effective_date = _parse_date(
-                row["effective_date"], "effective_date", row_number
-            )
+                raise ValueError(f"event CSV row {row_number}: action must be Addition or Deletion")
+            effective_date = _parse_date(row["effective_date"], "effective_date", row_number)
             known_date = _parse_date(row["known_date"], "known_date", row_number)
             if known_date > effective_date:
-                raise ValueError(
-                    f"event CSV row {row_number}: known_date follows effective_date"
-                )
+                raise ValueError(f"event CSV row {row_number}: known_date follows effective_date")
             source = row["source"]
             if not source:
                 raise ValueError(f"event CSV row {row_number} needs source")
@@ -183,13 +175,8 @@ def load_universe_events_csv(
             if require_official_sources:
                 parsed = urlparse(source)
                 if parsed.scheme != "https" or not parsed.hostname:
-                    raise ValueError(
-                        f"event CSV row {row_number}: source is not an HTTPS URL"
-                    )
-                if (
-                    source_kind == "index_announcement"
-                    and parsed.hostname != "press.spglobal.com"
-                ):
+                    raise ValueError(f"event CSV row {row_number}: source is not an HTTPS URL")
+                if source_kind == "index_announcement" and parsed.hostname != "press.spglobal.com":
                     raise ValueError(
                         f"event CSV row {row_number}: index announcement is not an official "
                         "press.spglobal.com URL"
@@ -297,9 +284,7 @@ def reconcile_event_boundaries(
     return BoundaryReconciliation(
         missing_events=tuple(sorted(missing, key=_boundary_sort_key)),
         unexpected_events=tuple(sorted(unexpected, key=_boundary_sort_key)),
-        date_conflicts=tuple(
-            sorted(conflicts, key=lambda item: (item[2], item[3], item[0]))
-        ),
+        date_conflicts=tuple(sorted(conflicts, key=lambda item: (item[2], item[3], item[0]))),
     )
 
 
@@ -349,16 +334,10 @@ def build_membership_from_events(
         for ticker in baseline
     }
     output: list[dict] = []
-    in_window = [
-        event
-        for event in events
-        if coverage_start < event.effective_date <= coverage_end
-    ]
+    in_window = [event for event in events if coverage_start < event.effective_date <= coverage_end]
     for event in in_window:
         if event.universe_id != universe_id:
-            raise ValueError(
-                f"event universe {event.universe_id!r} does not match {universe_id!r}"
-            )
+            raise ValueError(f"event universe {event.universe_id!r} does not match {universe_id!r}")
         if event.action == "deletion":
             opened = active.pop(event.ticker, None)
             if opened is None:
@@ -415,9 +394,7 @@ def write_membership_csv(path: str | Path, rows: list[dict]) -> None:
             {
                 **row,
                 "effective_start": row["effective_start"].isoformat(),
-                "effective_end": (
-                    row["effective_end"].isoformat() if row["effective_end"] else ""
-                ),
+                "effective_end": (row["effective_end"].isoformat() if row["effective_end"] else ""),
                 "known_date": row["known_date"].isoformat(),
             }
         )
@@ -558,14 +535,10 @@ def _validate_columns(
     columns = set(fields)
     missing = required - columns
     if missing:
-        raise ValueError(
-            f"{label} CSV is missing required columns: {', '.join(sorted(missing))}"
-        )
+        raise ValueError(f"{label} CSV is missing required columns: {', '.join(sorted(missing))}")
     unknown = columns - required - optional
     if unknown:
-        raise ValueError(
-            f"{label} CSV has unsupported columns: {', '.join(sorted(unknown))}"
-        )
+        raise ValueError(f"{label} CSV has unsupported columns: {', '.join(sorted(unknown))}")
 
 
 def _normalize_csv_row(
@@ -575,10 +548,7 @@ def _normalize_csv_row(
 ) -> dict[str, str]:
     if None in raw:
         raise ValueError(f"{label} CSV row {row_number} has extra fields")
-    return {
-        str(key).strip().lower(): str(value or "").strip()
-        for key, value in raw.items()
-    }
+    return {str(key).strip().lower(): str(value or "").strip() for key, value in raw.items()}
 
 
 def _membership_row(
@@ -613,23 +583,17 @@ def _reconciliation_error(reconciliation: BoundaryReconciliation) -> str:
             f"{ticker}:{action}@{effective_date}"
             for ticker, effective_date, action in reconciliation.missing_events[:5]
         )
-        parts.append(
-            f"missing {len(reconciliation.missing_events)} event(s), e.g. {sample}"
-        )
+        parts.append(f"missing {len(reconciliation.missing_events)} event(s), e.g. {sample}")
     if reconciliation.unexpected_events:
         sample = ", ".join(
             f"{ticker}:{action}@{effective_date}"
             for ticker, effective_date, action in reconciliation.unexpected_events[:5]
         )
-        parts.append(
-            f"unexpected {len(reconciliation.unexpected_events)} event(s), e.g. {sample}"
-        )
+        parts.append(f"unexpected {len(reconciliation.unexpected_events)} event(s), e.g. {sample}")
     if reconciliation.date_conflicts:
         sample = ", ".join(
             f"{ticker}:{action} reference {reference_date} vs event {event_date}"
             for ticker, reference_date, event_date, action in reconciliation.date_conflicts[:3]
         )
-        parts.append(
-            f"date conflicts {len(reconciliation.date_conflicts)}, e.g. {sample}"
-        )
+        parts.append(f"date conflicts {len(reconciliation.date_conflicts)}, e.g. {sample}")
     return "; ".join(parts)

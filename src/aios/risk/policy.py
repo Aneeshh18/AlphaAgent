@@ -125,8 +125,7 @@ def assess_portfolio_risk(
     rules = policy or PortfolioRiskPolicy()
     checks: list[RiskCheck] = []
     normalized_current = {
-        str(ticker).strip().upper(): weight
-        for ticker, weight in (current_weights or {}).items()
+        str(ticker).strip().upper(): weight for ticker, weight in (current_weights or {}).items()
     }
 
     tickers = [target.ticker for target in targets]
@@ -229,9 +228,8 @@ def assess_portfolio_risk(
         sector_weights.items(), key=lambda item: item[1], default=("none", 0.0)
     )
     sector_ok = (
-        (not rules.require_sector_data or not missing_sectors)
-        and largest_sector_weight <= rules.maximum_sector_weight + _EPSILON
-    )
+        not rules.require_sector_data or not missing_sectors
+    ) and largest_sector_weight <= rules.maximum_sector_weight + _EPSILON
     checks.append(
         RiskCheck(
             "sector_concentration",

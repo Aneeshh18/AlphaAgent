@@ -29,9 +29,7 @@ DIRECT_REQUIREMENTS = (
     "httpx>=0.27.0",
     "typer>=0.12.5",
 )
-OPTIONAL_REQUIREMENTS = (
-    "streamlit<2.0,>=1.58.0; extra == 'dashboard'",
-)
+OPTIONAL_REQUIREMENTS = ("streamlit<2.0,>=1.58.0; extra == 'dashboard'",)
 ALL_REQUIREMENTS = DIRECT_REQUIREMENTS + OPTIONAL_REQUIREMENTS
 
 
@@ -100,9 +98,7 @@ def _wheel(
     metadata_lines.extend(f"Provides-Extra: {extra}" for extra in provides_extra)
     metadata_lines.extend(f"Requires-Dist: {value}" for value in requires_dist)
     members = dict(assets)
-    members[f"{DIST_INFO}/METADATA"] = (
-        "\n".join(metadata_lines) + "\n\n"
-    ).encode()
+    members[f"{DIST_INFO}/METADATA"] = ("\n".join(metadata_lines) + "\n\n").encode()
     members[f"{DIST_INFO}/entry_points.txt"] = (
         f"[console_scripts]\naios = {entry_point}\n"
     ).encode()
@@ -114,8 +110,7 @@ def _wheel(
     ).encode()
     record_member = f"{DIST_INFO}/RECORD"
     records: dict[str, tuple[str, str] | None] = {
-        member: _record_value(payload)
-        for member, payload in members.items()
+        member: _record_value(payload) for member, payload in members.items()
     }
     records[record_member] = ("", "")
     records.update(record_overrides or {})

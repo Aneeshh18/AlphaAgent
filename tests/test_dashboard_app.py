@@ -153,8 +153,7 @@ def _complete_stress_report() -> dict:
                             {
                                 "finding_id": "drawdown_reference",
                                 "message": (
-                                    "Hypothetical drawdown is beyond the sandbox "
-                                    "reference limit."
+                                    "Hypothetical drawdown is beyond the sandbox reference limit."
                                 ),
                                 "observed": 0.48,
                                 "limit": 0.25,
@@ -352,9 +351,7 @@ def test_paper_stress_panel_renders_advisory_results_without_an_execution_cta() 
     assert len(statistical_tables) == 1
     assert deterministic_tables[0].iloc[0]["Scenario"] == "Broad market decline"
     assert deterministic_tables[0].iloc[0]["Loss / equity"] == "48.0%"
-    assert statistical_tables[0].iloc[0]["Scenario"] == (
-        "Volatility and correlation proxy"
-    )
+    assert statistical_tables[0].iloc[0]["Scenario"] == ("Volatility and correlation proxy")
     assert statistical_tables[0].iloc[0]["Loss proxy / equity"] == "21.0%"
 
     assert len(app.button) == 0
@@ -388,9 +385,7 @@ def test_paper_record_action_is_absent_outside_the_execution_window() -> None:
 
 def test_paper_record_action_is_absent_once_already_simulated() -> None:
     monitor = _execution_ready_monitor(already_simulated=True)
-    app = _paper_app(
-        stress_report=None, stress_error="unused", monitor=monitor
-    ).run()
+    app = _paper_app(stress_report=None, stress_error="unused", monitor=monitor).run()
     assert not app.exception
     assert "Record simulated fill" not in _rendered_values(app)
 

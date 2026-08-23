@@ -161,13 +161,10 @@ def _stable_read_only_database_identity(
         wal_metadata = None
     if wal_metadata is not None:
         if not stat.S_ISREG(wal_metadata.st_mode):
-            raise RuntimeError(
-                "operations database WAL sidecar is not a regular file"
-            )
+            raise RuntimeError("operations database WAL sidecar is not a regular file")
         if wal_metadata.st_size:
             raise RuntimeError(
-                "operations database has an uncheckpointed WAL; retry after the "
-                "writer closes"
+                "operations database has an uncheckpointed WAL; retry after the writer closes"
             )
     return (
         metadata.st_dev,
@@ -528,14 +525,11 @@ class AlertStore:
                 f"required schema {ALERT_SCHEMA_VERSION}; run a state-changing "
                 "operations command to perform any supported migration"
             )
-        missing_triggers = sorted(
-            REQUIRED_INCIDENT_TRIGGERS - incident_triggers
-        )
+        missing_triggers = sorted(REQUIRED_INCIDENT_TRIGGERS - incident_triggers)
         if missing_triggers:
             raise ValueError(
                 "operations database incident proof schema is incomplete; run a "
-                "state-changing operations command to restore: "
-                + ", ".join(missing_triggers)
+                "state-changing operations command to restore: " + ", ".join(missing_triggers)
             )
 
     def _initialize(self) -> None:
@@ -545,9 +539,7 @@ class AlertStore:
         with self._connect() as connection:
             current_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             if current_version > ALERT_SCHEMA_VERSION:
-                raise ValueError(
-                    "operations database schema is newer than this AIOS installation"
-                )
+                raise ValueError("operations database schema is newer than this AIOS installation")
             incident_columns = {
                 str(row["name"])
                 for row in connection.execute("PRAGMA table_info(incidents)").fetchall()
@@ -563,9 +555,7 @@ class AlertStore:
             )
             outbox_columns = {
                 str(row["name"])
-                for row in connection.execute(
-                    "PRAGMA table_info(notification_outbox)"
-                ).fetchall()
+                for row in connection.execute("PRAGMA table_info(notification_outbox)").fetchall()
             }
             outbox_route_migration = ""
             if outbox_columns and "route_activation_id" not in outbox_columns:
@@ -581,9 +571,7 @@ class AlertStore:
                 """
             route_columns = {
                 str(row["name"])
-                for row in connection.execute(
-                    "PRAGMA table_info(notification_routes)"
-                ).fetchall()
+                for row in connection.execute("PRAGMA table_info(notification_routes)").fetchall()
             }
             route_activation_migration = (
                 """
@@ -609,15 +597,11 @@ class AlertStore:
             )
             anomaly_event_columns = {
                 str(row["name"])
-                for row in connection.execute(
-                    "PRAGMA table_info(anomaly_case_events)"
-                ).fetchall()
+                for row in connection.execute("PRAGMA table_info(anomaly_case_events)").fetchall()
             }
             anomaly_case_columns = {
                 str(row["name"])
-                for row in connection.execute(
-                    "PRAGMA table_info(anomaly_cases)"
-                ).fetchall()
+                for row in connection.execute("PRAGMA table_info(anomaly_cases)").fetchall()
             }
             if anomaly_case_columns:
                 identity_columns = {
@@ -631,8 +615,7 @@ class AlertStore:
                 }
                 if not identity_columns <= anomaly_case_columns:
                     raise RuntimeError(
-                        "anomaly case identity schema is incomplete; "
-                        "migration refused"
+                        "anomaly case identity schema is incomplete; migration refused"
                     )
                 for case in connection.execute(
                     """
@@ -643,10 +626,7 @@ class AlertStore:
                 ).fetchall():
                     self._verify_canonical_anomaly_case_identity(case)
             anomaly_event_sequence_migration = ""
-            if (
-                anomaly_event_columns
-                and current_version < ALERT_SCHEMA_VERSION
-            ):
+            if anomaly_event_columns and current_version < ALERT_SCHEMA_VERSION:
                 anomaly_event_sequence_migration = """
                 DROP TRIGGER IF EXISTS anomaly_case_events_no_update;
                 DROP INDEX IF EXISTS anomaly_case_events_case_created_idx;
@@ -1112,11 +1092,7 @@ class AlertStore:
                 notification_event = (
                     "reopened"
                     if event_type == "reopened"
-                    else (
-                        "escalated"
-                        if severity != str(existing["severity"])
-                        else None
-                    )
+                    else ("escalated" if severity != str(existing["severity"]) else None)
                 )
                 connection.execute(
                     """
@@ -1300,9 +1276,7 @@ class AlertStore:
                     transitioned_state=True,
                 ),
             )
-            if (
-                bool(row["notifications_enabled"])
-            ):
+            if bool(row["notifications_enabled"]):
                 self._enqueue_incident_notification(
                     connection,
                     updated,
@@ -1360,13 +1334,11 @@ class AlertStore:
             assessment = classify_incident_resolution(connection, row)
             if assessment.resolution_proof_status == "invalid":
                 raise ValueError(
-                    "incident resolution proof is invalid; preserve it for "
-                    "forensic review"
+                    "incident resolution proof is invalid; preserve it for forensic review"
                 )
             if assessment.resolution_proof_status != "legacy_unproven":
                 raise ValueError(
-                    "incident resolution already has a valid proof; attestation "
-                    "retry refused"
+                    "incident resolution already has a valid proof; attestation retry refused"
                 )
             current_evidence = _incident_evidence_sha256(row)
             if current_evidence != expected_evidence:
@@ -1383,21 +1355,15 @@ class AlertStore:
                 label="incident generation time",
             )
             if attestation_moment < generation_moment:
-                raise ValueError(
-                    "resolution attestation cannot predate the current generation"
-                )
+                raise ValueError("resolution attestation cannot predate the current generation")
             if context.latest_resolution_created_at is None:
-                raise ValueError(
-                    "legacy resolution has no append-ordered resolution event"
-                )
+                raise ValueError("legacy resolution has no append-ordered resolution event")
             prior_resolution_moment = _incident_datetime(
                 context.latest_resolution_created_at,
                 label="legacy resolution time",
             )
             if attestation_moment <= prior_resolution_moment:
-                raise ValueError(
-                    "resolution attestation must be later than the legacy resolution"
-                )
+                raise ValueError("resolution attestation must be later than the legacy resolution")
             self._insert_event(
                 connection,
                 incident_id,
@@ -1425,9 +1391,7 @@ class AlertStore:
                 attested.resolution_proof_status != expected_status
                 or attested.operationally_blocking
             ):
-                raise RuntimeError(
-                    "resolution attestation failed its post-insert proof check"
-                )
+                raise RuntimeError("resolution attestation failed its post-insert proof check")
         return _incident_from_row(
             row,
             assessment=attested,
@@ -1489,10 +1453,7 @@ class AlertStore:
                     transitioned_state=transitioned_state,
                 ),
             )
-            if (
-                transitioned_state
-                and bool(row["notifications_enabled"])
-            ):
+            if transitioned_state and bool(row["notifications_enabled"]):
                 self._enqueue_incident_notification(
                     connection,
                     updated,
@@ -1564,11 +1525,7 @@ class AlertStore:
             row = connection.execute(
                 "SELECT * FROM incidents WHERE incident_id = ?", (incident_id,)
             ).fetchone()
-            assessment = (
-                classify_incident_resolution(connection, row)
-                if row is not None
-                else None
-            )
+            assessment = classify_incident_resolution(connection, row) if row is not None else None
         if row is None:
             raise ValueError(f"unknown incident: {incident_id}")
         return _incident_from_row(
@@ -1586,9 +1543,7 @@ class AlertStore:
         if limit < 1 or limit > 1000:
             raise ValueError("incident limit must be between 1 and 1000")
         if unresolved_only and blocking_only:
-            raise ValueError(
-                "incident list cannot combine unresolved_only and blocking_only"
-            )
+            raise ValueError("incident list cannot combine unresolved_only and blocking_only")
         where = "WHERE state != 'resolved'" if unresolved_only else ""
         with self._connect() as connection:
             rows = connection.execute(
@@ -1611,9 +1566,7 @@ class AlertStore:
                 for row in rows
             ]
         if blocking_only:
-            incidents = [
-                incident for incident in incidents if incident.operationally_blocking
-            ]
+            incidents = [incident for incident in incidents if incident.operationally_blocking]
         return incidents[:limit]
 
     def incident_summary(self) -> dict[str, int]:
@@ -1631,9 +1584,7 @@ class AlertStore:
             "total": 0,
         }
         with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM incidents ORDER BY incident_id"
-            ).fetchall()
+            rows = connection.execute("SELECT * FROM incidents ORDER BY incident_id").fetchall()
             for row in rows:
                 state = str(row["state"])
                 summary[state] += 1
@@ -1666,9 +1617,7 @@ class AlertStore:
                 """,
                 (incident_id, limit),
             ).fetchall()
-        return [
-            _incident_event_from_row(row, strict=False) for row in rows
-        ]
+        return [_incident_event_from_row(row, strict=False) for row in rows]
 
     def record_anomaly_scan(
         self,
@@ -1689,12 +1638,9 @@ class AlertStore:
             if existing_scan is not None:
                 if str(existing_scan["payload_sha256"]) != prepared.payload_sha256:
                     raise ValueError(
-                        f"anomaly scan id conflicts with different payload: "
-                        f"{prepared.scan.scan_id}"
+                        f"anomaly scan id conflicts with different payload: {prepared.scan.scan_id}"
                     )
-                return tuple(
-                    self._anomaly_cases_for_fingerprints(connection, fingerprints)
-                )
+                return tuple(self._anomaly_cases_for_fingerprints(connection, fingerprints))
 
             recorded_at = _anomaly_timestamp(now)
             if _anomaly_moment(
@@ -1702,8 +1648,7 @@ class AlertStore:
                 label="scan source_boundary_at",
             ) > _anomaly_moment(recorded_at, label="scan recorded_at"):
                 raise ValueError(
-                    "anomaly source boundary cannot be later than its ledger "
-                    "record time"
+                    "anomaly source boundary cannot be later than its ledger record time"
                 )
             recorded_sequence = int(
                 connection.execute(
@@ -1824,9 +1769,7 @@ class AlertStore:
                     (row["last_scan_id"],),
                 ).fetchone()
                 if prior_scan is None:
-                    raise RuntimeError(
-                        "anomaly case has no source-boundary scan evidence"
-                    )
+                    raise RuntimeError("anomaly case has no source-boundary scan evidence")
                 if _anomaly_moment(
                     prepared.scan.source_boundary_at,
                     label="scan source_boundary_at",
@@ -1841,11 +1784,10 @@ class AlertStore:
                         "anomaly scan predates the current case source boundary: "
                         f"{observation.fingerprint}"
                     )
-                corrected_case = (
-                    str(row["state"]) == "resolved"
-                    and str(row["disposition"])
-                    in {"source_corrected", "mapping_corrected"}
-                )
+                corrected_case = str(row["state"]) == "resolved" and str(row["disposition"]) in {
+                    "source_corrected",
+                    "mapping_corrected",
+                }
                 if corrected_case:
                     verification = connection.execute(
                         """
@@ -1856,9 +1798,7 @@ class AlertStore:
                         (row["verification_scan_id"],),
                     ).fetchone()
                     if verification is None:
-                        raise RuntimeError(
-                            "corrected anomaly case has no verification evidence"
-                        )
+                        raise RuntimeError("corrected anomaly case has no verification evidence")
                     if _anomaly_moment(
                         prepared.scan.source_boundary_at,
                         label="scan source_boundary_at",
@@ -1891,9 +1831,7 @@ class AlertStore:
                         "anomaly scan was recorded before the current case lifecycle: "
                         f"{observation.fingerprint}"
                     )
-                same_evidence = (
-                    str(row["current_evidence_sha256"]) == item.payload_sha256
-                )
+                same_evidence = str(row["current_evidence_sha256"]) == item.payload_sha256
                 if same_evidence and not corrected_case:
                     connection.execute(
                         """
@@ -2025,9 +1963,7 @@ class AlertStore:
         with self._connect() as connection:
             # Verify every mutable projection before applying state/scope filters.
             # Otherwise a direct projection edit could hide a case from the queue.
-            all_rows = connection.execute(
-                "SELECT * FROM anomaly_cases ORDER BY case_id"
-            ).fetchall()
+            all_rows = connection.execute("SELECT * FROM anomaly_cases ORDER BY case_id").fetchall()
             for candidate in all_rows:
                 self._verify_current_anomaly_evidence(connection, candidate)
             rows = connection.execute(
@@ -2153,9 +2089,7 @@ class AlertStore:
             "total": 0,
         }
         with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM anomaly_cases ORDER BY case_id"
-            ).fetchall()
+            rows = connection.execute("SELECT * FROM anomaly_cases ORDER BY case_id").fetchall()
             for row in rows:
                 self._verify_current_anomaly_evidence(connection, row)
         unresolved_subjects: set[tuple[str, str]] = set()
@@ -2165,9 +2099,7 @@ class AlertStore:
             summary["total"] += 1
             if state != "resolved":
                 summary["unresolved"] += 1
-                unresolved_subjects.add(
-                    (str(row["subject_type"]), str(row["subject_id"]))
-                )
+                unresolved_subjects.add((str(row["subject_type"]), str(row["subject_id"])))
                 if row["severity"] == "critical":
                     summary["critical_unresolved"] += 1
                 if row["severity"] == "high":
@@ -2220,8 +2152,7 @@ class AlertStore:
                 ):
                     return _anomaly_case_from_row(row)
                 raise ValueError(
-                    "anomaly case is already acknowledged with different "
-                    "review content"
+                    "anomaly case is already acknowledged with different review content"
                 )
             self._require_anomaly_transition_time(
                 connection,
@@ -2229,9 +2160,7 @@ class AlertStore:
                 timestamp,
             )
             if str(row["state"]) in {"resolved", "deferred"}:
-                raise ValueError(
-                    f"a {row['state']} anomaly case cannot be acknowledged"
-                )
+                raise ValueError(f"a {row['state']} anomaly case cannot be acknowledged")
             connection.execute(
                 """
                 UPDATE anomaly_cases
@@ -2323,9 +2252,7 @@ class AlertStore:
                 normalized_verification = None
             else:
                 if next_review_at is not None:
-                    raise ValueError(
-                        "next_review_at is allowed only for a deferred anomaly"
-                    )
+                    raise ValueError("next_review_at is allowed only for a deferred anomaly")
                 requested_review_time = None
                 normalized_verification = (
                     _anomaly_text("verification scan id", verification_scan_id)
@@ -2340,11 +2267,7 @@ class AlertStore:
                     and str(row["owner"]) == normalized_owner
                     and str(row["disposition"]) == normalized_outcome
                     and str(row["resolution_note"]) == normalized_note
-                    and (
-                        str(row["next_review_at"])
-                        if row["next_review_at"] is not None
-                        else None
-                    )
+                    and (str(row["next_review_at"]) if row["next_review_at"] is not None else None)
                     == requested_review_time
                     and (
                         str(row["verification_scan_id"])
@@ -2357,8 +2280,7 @@ class AlertStore:
                     return _anomaly_case_from_row(row)
                 if str(row["state"]) == "resolved":
                     raise ValueError(
-                        "anomaly case is already resolved with different "
-                        "disposition content"
+                        "anomaly case is already resolved with different disposition content"
                     )
 
             self._require_anomaly_transition_time(
@@ -2373,17 +2295,14 @@ class AlertStore:
                     connection,
                     row,
                     verification_scan_id,
-                    required=normalized_outcome
-                    in {"source_corrected", "mapping_corrected"},
+                    required=normalized_outcome in {"source_corrected", "mapping_corrected"},
                     decision_at=timestamp,
                 )
                 review_time = None
                 resolved_at = timestamp
 
             acceptance_contract = None
-            if normalized_outcome == "accepted" and (
-                _requires_sec_pre_periodic_acceptance(row)
-            ):
+            if normalized_outcome == "accepted" and (_requires_sec_pre_periodic_acceptance(row)):
                 acceptance_contract = _validate_sec_pre_periodic_acceptance(
                     connection,
                     row,
@@ -2487,8 +2406,7 @@ class AlertStore:
         """Allow only the audited one-way legacy SEC boundary correction."""
         expected_rule = "sec_fundamentals_coverage_missing@1.0.0"
         if (
-            str(prior_scan["rule_bundle_version"])
-            != "us-equity-data-quality.v1"
+            str(prior_scan["rule_bundle_version"]) != "us-equity-data-quality.v1"
             or prepared.scan.rule_bundle_version != "us-equity-data-quality.v1"
             or str(prior_scan["scope"]) != prepared.scan.scope
             or not prepared.scan.scope.startswith("us-equity-reference:")
@@ -2515,26 +2433,22 @@ class AlertStore:
             "source_boundary_policy" not in prior_evidence
             and "source_boundary_policy_transition" not in prior_evidence
             and "used_snapshot_count" not in prior_evidence
-            and prior_evidence.get("source_boundary_basis")
-            == "utc_raw_snapshot_received_at"
+            and prior_evidence.get("source_boundary_basis") == "utc_raw_snapshot_received_at"
             and prior_evidence.get("ingest_log_timestamp_basis")
             == "legacy_host_local_not_used_for_ordering"
-            and prior_evidence.get("temporal_mode")
-            == "retrospective_review_no_backfill"
+            and prior_evidence.get("temporal_mode") == "retrospective_review_no_backfill"
             and prior_evidence.get("executed_rules") == [expected_rule]
             and prior_evidence.get("safety") == safety_contract
         )
         current_contract = (
-            current_evidence.get("source_boundary_policy")
-            == SEC_SOURCE_BOUNDARY_POLICY_V2
+            current_evidence.get("source_boundary_policy") == SEC_SOURCE_BOUNDARY_POLICY_V2
             and current_evidence.get("source_boundary_policy_transition")
             == SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2
             and current_evidence.get("source_boundary_basis")
             == "max_utc_received_at_of_snapshots_consumed_by_scan"
             and current_evidence.get("ingest_log_timestamp_basis")
             == "legacy_host_local_not_used_for_ordering"
-            and current_evidence.get("temporal_mode")
-            == "retrospective_review_no_backfill"
+            and current_evidence.get("temporal_mode") == "retrospective_review_no_backfill"
             and current_evidence.get("executed_rules") == [expected_rule]
             and current_evidence.get("safety") == safety_contract
             and isinstance(current_evidence.get("used_snapshot_count"), int)
@@ -2617,13 +2531,9 @@ class AlertStore:
             )
         payload_json = str(event["payload_json"])
         actual_sha256 = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
-        if (
-            str(event["observation_sha256"]) != expected_sha256
-            or actual_sha256 != expected_sha256
-        ):
+        if str(event["observation_sha256"]) != expected_sha256 or actual_sha256 != expected_sha256:
             raise RuntimeError(
-                f"anomaly case evidence integrity check failed: {case_id} "
-                "observation hash mismatch"
+                f"anomaly case evidence integrity check failed: {case_id} observation hash mismatch"
             )
         try:
             payload = json.loads(payload_json)
@@ -2651,22 +2561,16 @@ class AlertStore:
             scan_evidence = json.loads(str(latest_scan["evidence_json"]))
         except json.JSONDecodeError as exc:  # pragma: no cover - append-only table
             raise RuntimeError(
-                f"anomaly case evidence integrity check failed: {case_id} "
-                "scan evidence is invalid"
+                f"anomaly case evidence integrity check failed: {case_id} scan evidence is invalid"
             ) from exc
         manifest = (
-            scan_evidence.get("observation_manifest")
-            if isinstance(scan_evidence, dict)
-            else None
+            scan_evidence.get("observation_manifest") if isinstance(scan_evidence, dict) else None
         )
-        manifest_match = (
-            isinstance(manifest, list)
-            and any(
-                isinstance(item, dict)
-                and item.get("fingerprint") == fingerprint
-                and item.get("evidence_sha256") == expected_sha256
-                for item in manifest
-            )
+        manifest_match = isinstance(manifest, list) and any(
+            isinstance(item, dict)
+            and item.get("fingerprint") == fingerprint
+            and item.get("evidence_sha256") == expected_sha256
+            for item in manifest
         )
         if not manifest_match:
             raise RuntimeError(
@@ -2698,8 +2602,7 @@ class AlertStore:
         if (
             observed_severity not in ANOMALY_SEVERITIES
             or stored_severity not in ANOMALY_SEVERITIES
-            or _higher_anomaly_severity(stored_severity, observed_severity)
-            != stored_severity
+            or _higher_anomaly_severity(stored_severity, observed_severity) != stored_severity
         ):
             raise RuntimeError(
                 f"anomaly case evidence integrity check failed: {case_id} "
@@ -2716,8 +2619,7 @@ class AlertStore:
                 stored_value = json.loads(str(row[column]))
             except json.JSONDecodeError as exc:
                 raise RuntimeError(
-                    f"anomaly case evidence integrity check failed: {case_id} "
-                    f"{column} is invalid"
+                    f"anomaly case evidence integrity check failed: {case_id} {column} is invalid"
                 ) from exc
             if stored_value != payload.get(payload_key):
                 raise RuntimeError(
@@ -2745,8 +2647,7 @@ class AlertStore:
             )
         except (KeyError, ValueError) as exc:
             raise RuntimeError(
-                "anomaly case fingerprint integrity check failed: "
-                f"{case_id} identity is invalid"
+                f"anomaly case fingerprint integrity check failed: {case_id} identity is invalid"
             ) from exc
         if str(row["fingerprint"]) != expected:
             raise RuntimeError(
@@ -2765,10 +2666,7 @@ class AlertStore:
         case_id = str(row["case_id"])
 
         def fail(detail: str) -> None:
-            raise RuntimeError(
-                f"anomaly case lifecycle integrity check failed: "
-                f"{case_id} {detail}"
-            )
+            raise RuntimeError(f"anomaly case lifecycle integrity check failed: {case_id} {detail}")
 
         events = connection.execute(
             """
@@ -2821,17 +2719,11 @@ class AlertStore:
             if not isinstance(payload, dict):
                 fail("event payload is not an object")
 
-            event_scan_id = (
-                str(event["scan_id"]) if event["scan_id"] is not None else None
-            )
-            event_actor = (
-                str(event["actor"]) if event["actor"] is not None else None
-            )
+            event_scan_id = str(event["scan_id"]) if event["scan_id"] is not None else None
+            event_actor = str(event["actor"]) if event["actor"] is not None else None
             event_note = str(event["note"]) if event["note"] is not None else None
             event_disposition = (
-                str(event["disposition"])
-                if event["disposition"] is not None
-                else None
+                str(event["disposition"]) if event["disposition"] is not None else None
             )
             event_evidence_sha256 = (
                 str(event["observation_sha256"])
@@ -2892,8 +2784,7 @@ class AlertStore:
                     and any(
                         isinstance(item, dict)
                         and item.get("fingerprint") == str(row["fingerprint"])
-                        and item.get("evidence_sha256")
-                        == event_evidence_sha256
+                        and item.get("evidence_sha256") == event_evidence_sha256
                         for item in manifest
                     )
                 ):
@@ -2906,9 +2797,7 @@ class AlertStore:
                     first_seen_at = created_at
                 elif event_type == "evidence_changed":
                     if state not in {"open", "acknowledged"}:
-                        fail(
-                            "evidence_changed event does not follow an active review"
-                        )
+                        fail("evidence_changed event does not follow an active review")
                 else:
                     if state not in {"resolved", "deferred"}:
                         fail("reopened event does not follow a disposition")
@@ -2999,8 +2888,8 @@ class AlertStore:
                 and _requires_sec_pre_periodic_acceptance(row)
             ):
                 try:
-                    expected_payload["acceptance_contract"] = (
-                        _validate_sec_pre_periodic_acceptance(connection, row)
+                    expected_payload["acceptance_contract"] = _validate_sec_pre_periodic_acceptance(
+                        connection, row
                     )
                 except ValueError as exc:
                     fail(f"accepted-missingness contract is invalid: {exc}")
@@ -3026,8 +2915,7 @@ class AlertStore:
                 if payload.get("next_review_at") is not None:
                     fail("resolved event unexpectedly schedules another review")
                 if (
-                    event_disposition
-                    in {"source_corrected", "mapping_corrected"}
+                    event_disposition in {"source_corrected", "mapping_corrected"}
                     and event_scan_id is None
                 ):
                     fail("corrected resolution has no verification scan")
@@ -3103,10 +2991,7 @@ class AlertStore:
             if actual is not None:
                 actual = int(actual) if column == "occurrence_count" else str(actual)
             if actual != expected:
-                fail(
-                    f"lifecycle projection {column} mismatch "
-                    f"({column} projection mismatch)"
-                )
+                fail(f"lifecycle projection {column} mismatch ({column} projection mismatch)")
 
     @staticmethod
     def _require_anomaly_transition_time(
@@ -3131,9 +3016,7 @@ class AlertStore:
             latest["created_at"],
             label="latest anomaly event created_at",
         ):
-            raise ValueError(
-                "anomaly review transition predates the current case lifecycle"
-            )
+            raise ValueError("anomaly review transition predates the current case lifecycle")
 
     @staticmethod
     def _resolve_anomaly_case_id(
@@ -3217,9 +3100,7 @@ class AlertStore:
     ) -> str | None:
         if scan_id is None:
             if required:
-                raise ValueError(
-                    "corrected anomaly resolution requires a later verification scan"
-                )
+                raise ValueError("corrected anomaly resolution requires a later verification scan")
             return None
         normalized = _anomaly_text("verification scan id", scan_id)
         scan = connection.execute(
@@ -3241,18 +3122,10 @@ class AlertStore:
         ).fetchone()
         if finding_scan is None:
             raise RuntimeError("anomaly case has no finding scan evidence")
-        if int(scan["recorded_sequence"]) <= int(
-            finding_scan["recorded_sequence"]
-        ):
-            raise ValueError(
-                "anomaly verification scan must be recorded after the finding scan"
-            )
-        if str(scan["source_boundary_sha256"]) == str(
-            finding_scan["source_boundary_sha256"]
-        ):
-            raise ValueError(
-                "anomaly verification scan must use a different source boundary"
-            )
+        if int(scan["recorded_sequence"]) <= int(finding_scan["recorded_sequence"]):
+            raise ValueError("anomaly verification scan must be recorded after the finding scan")
+        if str(scan["source_boundary_sha256"]) == str(finding_scan["source_boundary_sha256"]):
+            raise ValueError("anomaly verification scan must use a different source boundary")
         if _anomaly_moment(
             scan["source_boundary_at"],
             label="verification source_boundary_at",
@@ -3260,9 +3133,7 @@ class AlertStore:
             finding_scan["source_boundary_at"],
             label="finding source_boundary_at",
         ):
-            raise ValueError(
-                "anomaly verification scan cannot predate the finding source boundary"
-            )
+            raise ValueError("anomaly verification scan cannot predate the finding source boundary")
         if _anomaly_moment(
             scan["recorded_at"],
             label="verification recorded_at",
@@ -3278,17 +3149,13 @@ class AlertStore:
             scan["recorded_at"],
             label="verification recorded_at",
         ):
-            raise ValueError(
-                "anomaly disposition cannot predate its verification scan"
-            )
+            raise ValueError("anomaly disposition cannot predate its verification scan")
         fingerprints = json.loads(str(scan["observed_fingerprints_json"]))
         if not isinstance(fingerprints, list):
             raise ValueError("anomaly verification scan fingerprint evidence is invalid")
         scan_evidence = json.loads(str(scan["evidence_json"]))
         executed_rules = (
-            scan_evidence.get("executed_rules")
-            if isinstance(scan_evidence, dict)
-            else None
+            scan_evidence.get("executed_rules") if isinstance(scan_evidence, dict) else None
         )
         case_rule = f"{case['rule_id']}@{case['rule_version']}"
         if (
@@ -3297,8 +3164,7 @@ class AlertStore:
             or case_rule not in executed_rules
         ):
             raise ValueError(
-                "anomaly verification scan did not execute the case rule: "
-                f"{case_rule}"
+                f"anomaly verification scan did not execute the case rule: {case_rule}"
             )
         if str(case["fingerprint"]) in {str(value) for value in fingerprints}:
             raise ValueError("anomaly verification scan still detects this fingerprint")
@@ -3541,11 +3407,7 @@ class AlertStore:
                 )
             else:
                 route_id = str(existing["route_id"])
-                event_type = (
-                    "reconfigured"
-                    if existing["state"] == "enabled"
-                    else "enabled"
-                )
+                event_type = "reconfigured" if existing["state"] == "enabled" else "enabled"
                 connection.execute(
                     """
                     UPDATE notification_routes
@@ -3806,9 +3668,7 @@ class AlertStore:
                 scope_parameters.append(activation_id)
             elif test_config_fingerprint is not None:
                 if resolved_id != notification_id:
-                    raise ValueError(
-                        "an email test claim requires the full exact notification ID"
-                    )
+                    raise ValueError("an email test claim requires the full exact notification ID")
                 test_row = connection.execute(
                     """
                     SELECT * FROM notification_outbox
@@ -3824,8 +3684,7 @@ class AlertStore:
                     or test_row["incident_id"] is not None
                     or test_row["route_activation_id"] is not None
                     or test_payload.get("email_test") is not True
-                    or test_payload.get("config_fingerprint")
-                    != test_config_fingerprint
+                    or test_payload.get("config_fingerprint") != test_config_fingerprint
                 ):
                     raise ValueError(
                         "notification is not the exact current-configuration email test"
@@ -4014,11 +3873,7 @@ class AlertStore:
                     failure_state == "retryable_failure"
                     and attempt_number < NOTIFICATION_MAX_ATTEMPTS
                 )
-                retry_at = (
-                    _notification_retry_at(moment, attempt_number)
-                    if should_retry
-                    else None
-                )
+                retry_at = _notification_retry_at(moment, attempt_number) if should_retry else None
                 connection.execute(
                     """
                     UPDATE notification_deliveries
@@ -4095,9 +3950,7 @@ class AlertStore:
                 previous_pid = int(row["owner_pid"])
                 previous_boot = str(row["owner_boot_id"])
                 if previous_boot == boot_id and _pid_is_alive(previous_pid):
-                    raise RuntimeError(
-                        f"{job_name} is already running as process {previous_pid}"
-                    )
+                    raise RuntimeError(f"{job_name} is already running as process {previous_pid}")
                 interrupted_ids.append(str(row["run_id"]))
                 connection.execute(
                     """
@@ -4212,9 +4065,7 @@ class AlertStore:
             title = original_title
             body = str(incident["body"])
         route = self._enabled_notification_route(connection)
-        route_activation_id = (
-            str(route["activation_id"]) if route is not None else None
-        )
+        route_activation_id = str(route["activation_id"]) if route is not None else None
         depends_on_notification_id = None
         held = route is None
         hold_reason = "route_disabled" if held else None
@@ -4252,9 +4103,7 @@ class AlertStore:
                     ),
                 ).fetchone()
                 if dependency is not None:
-                    depends_on_notification_id = str(
-                        dependency["notification_id"]
-                    )
+                    depends_on_notification_id = str(dependency["notification_id"])
             held = depends_on_notification_id is None
             if held:
                 hold_reason = "active_notification_not_delivered"
@@ -4262,9 +4111,7 @@ class AlertStore:
         return self._insert_outbox_message(
             connection,
             NotificationRequest(
-                idempotency_key=(
-                    f"incident-event:{source_event_id}"
-                ),
+                idempotency_key=(f"incident-event:{source_event_id}"),
                 incident_id=incident_id,
                 source_event_id=source_event_id,
                 event_type=event_type,
@@ -4347,9 +4194,7 @@ class AlertStore:
                 existing["payload_json"],
             )
             if observed != expected:
-                raise ValueError(
-                    "notification idempotency key conflicts with different content"
-                )
+                raise ValueError("notification idempotency key conflicts with different content")
             return existing
 
         notification_id = f"notification-{uuid4().hex}"
@@ -4499,9 +4344,7 @@ class AlertStore:
         ).fetchall()
         if not rows:
             raise ValueError(f"unknown notification: {reference}")
-        if len(rows) > 1 and all(
-            str(row["notification_id"]) != value for row in rows
-        ):
+        if len(rows) > 1 and all(str(row["notification_id"]) != value for row in rows):
             raise ValueError(f"notification reference is ambiguous: {reference}")
         return str(rows[0]["notification_id"])
 
@@ -4805,15 +4648,10 @@ def _validate_anomaly_source_boundary_policy(
     if not present:
         return
     if present != policy_fields:
-        raise ValueError(
-            "versioned anomaly source-boundary policy evidence is incomplete"
-        )
+        raise ValueError("versioned anomaly source-boundary policy evidence is incomplete")
     if evidence["source_boundary_policy"] != SEC_SOURCE_BOUNDARY_POLICY_V2:
         raise ValueError("unsupported anomaly source-boundary policy")
-    if (
-        evidence["source_boundary_policy_transition"]
-        != SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2
-    ):
+    if evidence["source_boundary_policy_transition"] != SEC_SOURCE_BOUNDARY_POLICY_V1_TO_V2:
         raise ValueError("unsupported anomaly source-boundary policy transition")
     proof = evidence["source_boundary_proof"]
     if not isinstance(proof, dict) or set(proof) != {
@@ -4844,9 +4682,7 @@ def _validate_anomaly_source_boundary_policy(
         source_boundary_at,
         label="scan source_boundary_at",
     ):
-        raise ValueError(
-            "anomaly source-boundary proof does not match the scan boundary"
-        )
+        raise ValueError("anomaly source-boundary proof does not match the scan boundary")
 
 
 def _prepare_anomaly_scan(scan: AnomalyScan) -> _PreparedAnomalyScan:
@@ -4889,14 +4725,12 @@ def _prepare_anomaly_scan(scan: AnomalyScan) -> _PreparedAnomalyScan:
     for row in prepared:
         if row.observation.scope != scope:
             raise ValueError(
-                "anomaly observation scope does not match its scan: "
-                f"{row.observation.fingerprint}"
+                f"anomaly observation scope does not match its scan: {row.observation.fingerprint}"
             )
         observation_rule = f"{row.observation.rule_id}@{row.observation.rule_version}"
         if observation_rule not in executed_rules:
             raise ValueError(
-                "anomaly observation rule was not executed by its scan: "
-                f"{observation_rule}"
+                f"anomaly observation rule was not executed by its scan: {observation_rule}"
             )
     observation_manifest = [
         {
@@ -4908,14 +4742,10 @@ def _prepare_anomaly_scan(scan: AnomalyScan) -> _PreparedAnomalyScan:
     evidence = dict(scan.evidence)
     declared_rules = evidence.get("executed_rules")
     if declared_rules is not None and declared_rules != list(executed_rules):
-        raise ValueError(
-            "anomaly scan evidence conflicts with its executed rule declaration"
-        )
+        raise ValueError("anomaly scan evidence conflicts with its executed rule declaration")
     declared_manifest = evidence.get("observation_manifest")
     if declared_manifest is not None and declared_manifest != observation_manifest:
-        raise ValueError(
-            "anomaly scan evidence conflicts with its observation manifest"
-        )
+        raise ValueError("anomaly scan evidence conflicts with its observation manifest")
     _validate_anomaly_source_boundary_policy(
         evidence,
         source_boundary_at=source_boundary_at,
@@ -4986,8 +4816,7 @@ def _prepare_anomaly_observation(
     if not isinstance(observation.suggested_checks, tuple):
         raise ValueError("anomaly suggested checks must be a tuple")
     checks = tuple(
-        _anomaly_text("suggested check", value)
-        for value in observation.suggested_checks
+        _anomaly_text("suggested check", value) for value in observation.suggested_checks
     )
     if not checks:
         raise ValueError("anomaly observation requires at least one suggested check")
@@ -5075,11 +4904,7 @@ def _requires_sec_pre_periodic_acceptance(case: sqlite3.Row) -> bool:
     except json.JSONDecodeError:
         return False
     filing_stage = evidence.get("filing_stage") if isinstance(evidence, dict) else None
-    owner = (
-        filing_stage.get("reviewed_security_owner")
-        if isinstance(filing_stage, dict)
-        else None
-    )
+    owner = filing_stage.get("reviewed_security_owner") if isinstance(filing_stage, dict) else None
     return isinstance(owner, dict) and isinstance(owner.get("predecessor_owner"), dict)
 
 
@@ -5150,19 +4975,14 @@ def _validate_sec_pre_periodic_acceptance(
     try:
         date.fromisoformat(decision_date)
     except ValueError as exc:
-        raise ValueError(
-            "SEC pre-periodic acceptance refused: decision date is invalid"
-        ) from exc
+        raise ValueError("SEC pre-periodic acceptance refused: decision date is invalid") from exc
 
     issuer = object_field(evidence.get("issuer"), "issuer identity")
     subject_id = str(case["subject_id"])
     cik = _anomaly_text("issuer CIK", issuer.get("cik"))
     if len(cik) != 10 or not cik.isdigit():
         refuse("issuer CIK must be exactly ten digits")
-    if (
-        issuer.get("issuer_id") != subject_id
-        or subject_id != f"aios:issuer:sec:{cik}"
-    ):
+    if issuer.get("issuer_id") != subject_id or subject_id != f"aios:issuer:sec:{cik}":
         refuse("issuer identity does not match the anomaly subject")
     security_id = _anomaly_text("issuer security id", issuer.get("security_id"))
     if issuer.get("canonical_ticker") != issuer.get("ticker"):
@@ -5340,8 +5160,7 @@ def _validate_sec_pre_periodic_acceptance(
     ):
         refuse("predecessor ownership is not contiguous and distinct")
     if (
-        predecessor_coverage.get("state")
-        != "not_verified_from_exact_source_replay"
+        predecessor_coverage.get("state") != "not_verified_from_exact_source_replay"
         or predecessor_coverage.get("accepted_rows") is not None
         or predecessor_coverage.get("facts_transfer_to_active_issuer") is not False
     ):
@@ -5423,9 +5242,7 @@ def _validate_anomaly_clearance_proof(
     for field_name in ("accepted_rows", "ingest_rows_inserted"):
         value = proof.get(field_name)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(
-                f"anomaly clearance proof {field_name} must be positive"
-            )
+            raise ValueError(f"anomaly clearance proof {field_name} must be positive")
     _anomaly_text("clearance ingest run id", proof.get("ingest_run_id"))
     _anomaly_text("clearance warning run id", proof.get("prior_warning_run_id"))
 
@@ -5439,11 +5256,7 @@ def _validate_anomaly_clearance_proof(
     _anomaly_sha256("Submissions payload", submissions.get("payload_sha256"))
     _anomaly_sha256("Company Facts parsed rows", facts.get("parsed_rows_sha256"))
     parsed_count = facts.get("parsed_row_count")
-    if (
-        isinstance(parsed_count, bool)
-        or not isinstance(parsed_count, int)
-        or parsed_count < 1
-    ):
+    if isinstance(parsed_count, bool) or not isinstance(parsed_count, int) or parsed_count < 1:
         raise ValueError("anomaly clearance proof parsed row count must be positive")
 
     claimed_sha256 = _anomaly_sha256(
@@ -5471,8 +5284,7 @@ def _validate_price_action_clearance_proof(
     proof = proofs.get(str(case["fingerprint"])) if isinstance(proofs, dict) else None
     if not isinstance(proof, dict):
         raise ValueError(
-            "price correction verification lacks a source-provenanced "
-            "clearance proof for this case"
+            "price correction verification lacks a source-provenanced clearance proof for this case"
         )
     identity = {
         "rule_id": str(case["rule_id"]),
@@ -5555,18 +5367,10 @@ def _validate_price_action_clearance_proof(
         _anomaly_text("price clearance role", snapshot.get("role"))
         _anomaly_text("price clearance parser", snapshot.get("parser_version"))
         _anomaly_sha256("price clearance payload", snapshot.get("payload_sha256"))
-        _anomaly_sha256(
-            "price clearance parsed rows", snapshot.get("parsed_rows_sha256")
-        )
-        _anomaly_sha256(
-            "price clearance matched row", snapshot.get("matched_row_sha256")
-        )
+        _anomaly_sha256("price clearance parsed rows", snapshot.get("parsed_rows_sha256"))
+        _anomaly_sha256("price clearance matched row", snapshot.get("matched_row_sha256"))
         parsed_count = snapshot.get("parsed_row_count")
-        if (
-            isinstance(parsed_count, bool)
-            or not isinstance(parsed_count, int)
-            or parsed_count < 1
-        ):
+        if isinstance(parsed_count, bool) or not isinstance(parsed_count, int) or parsed_count < 1:
             raise ValueError("price clearance parsed row count must be positive")
         snapshot_time = _anomaly_moment(
             snapshot.get("received_at"),
@@ -5621,9 +5425,7 @@ def _anomaly_json(value: Any, *, label: str) -> str:
         raise ValueError(f"{label} is not canonical JSON: {exc}") from exc
     encoded_bytes = encoded.encode("utf-8")
     if len(encoded_bytes) > MAX_PAYLOAD_BYTES:
-        raise ValueError(
-            f"{label} exceeds the {MAX_PAYLOAD_BYTES}-byte evidence limit"
-        )
+        raise ValueError(f"{label} exceeds the {MAX_PAYLOAD_BYTES}-byte evidence limit")
     return encoded
 
 
@@ -5652,9 +5454,7 @@ def _normalize_anomaly_time(
     require_timezone: bool = True,
 ) -> str:
     if isinstance(value, datetime):
-        if require_timezone and (
-            value.tzinfo is None or value.utcoffset() is None
-        ):
+        if require_timezone and (value.tzinfo is None or value.utcoffset() is None):
             raise ValueError(f"{label} must include an explicit timezone")
         moment = (
             value.replace(tzinfo=UTC)
@@ -5667,9 +5467,7 @@ def _normalize_anomaly_time(
         parsed = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError(f"{label} must be an ISO-8601 datetime") from exc
-    if require_timezone and (
-        parsed.tzinfo is None or parsed.utcoffset() is None
-    ):
+    if require_timezone and (parsed.tzinfo is None or parsed.utcoffset() is None):
         raise ValueError(f"{label} must include an explicit timezone")
     moment = (
         parsed.replace(tzinfo=UTC)
@@ -5760,13 +5558,9 @@ def _incident_evidence_sha256(row: sqlite3.Row) -> str:
             "occurrence_count": int(row["occurrence_count"]),
             "payload_json": str(row["payload_json"]),
             "acknowledged_at": (
-                str(row["acknowledged_at"])
-                if row["acknowledged_at"] is not None
-                else None
+                str(row["acknowledged_at"]) if row["acknowledged_at"] is not None else None
             ),
-            "resolved_at": (
-                str(row["resolved_at"]) if row["resolved_at"] is not None else None
-            ),
+            "resolved_at": (str(row["resolved_at"]) if row["resolved_at"] is not None else None),
             "notifications_enabled": bool(row["notifications_enabled"]),
         },
         sort_keys=True,
@@ -5878,13 +5672,9 @@ def _incident_recovery_context(
     row: sqlite3.Row,
 ) -> IncidentRecoveryContext:
     events = _incident_events_for_row(connection, row)
-    generations = [
-        event for event in events if event["event_type"] in {"opened", "reopened"}
-    ]
+    generations = [event for event in events if event["event_type"] in {"opened", "reopened"}]
     if not generations:
-        raise RuntimeError(
-            f"incident {row['incident_id']} has no append-ordered generation event"
-        )
+        raise RuntimeError(f"incident {row['incident_id']} has no append-ordered generation event")
     generation = generations[-1]
     resolutions = [
         event
@@ -5897,9 +5687,7 @@ def _incident_recovery_context(
         fingerprint=str(row["fingerprint"]),
         generation_event_id=str(generation["event_id"]),
         generation_created_at=str(generation["created_at"]),
-        latest_resolution_created_at=(
-            str(resolutions[-1]["created_at"]) if resolutions else None
-        ),
+        latest_resolution_created_at=(str(resolutions[-1]["created_at"]) if resolutions else None),
         evidence_sha256=_incident_evidence_sha256(row),
     )
 
@@ -5914,9 +5702,7 @@ def _fundamentals_review_observation(
         str(incident["fingerprint"]) != "refresh:fundamentals:partial"
         or str(incident["code"]) != "current_refresh_partial"
     ):
-        raise ValueError(
-            "fundamentals reconciliation requires the partial fundamentals incident"
-        )
+        raise ValueError("fundamentals reconciliation requires the partial fundamentals incident")
     try:
         payload = json.loads(str(incident["payload_json"]))
     except json.JSONDecodeError as exc:  # pragma: no cover - incident write validates JSON
@@ -5937,9 +5723,7 @@ def _fundamentals_review_observation(
         or not isinstance(warning_count, int)
         or warning_count != len(identities)
     ):
-        raise ValueError(
-            "partial-refresh warning count does not match its reviewed identities"
-        )
+        raise ValueError("partial-refresh warning count does not match its reviewed identities")
 
     reviewed_cases: list[dict[str, Any]] = []
     for identity in sorted(identities):
@@ -5955,20 +5739,15 @@ def _fundamentals_review_observation(
         ).fetchall()
         if len(rows) != 1:
             raise ValueError(
-                "fundamentals reconciliation requires one unambiguous anomaly "
-                f"case for {identity}"
+                f"fundamentals reconciliation requires one unambiguous anomaly case for {identity}"
             )
         case = rows[0]
         AlertStore._verify_current_anomaly_evidence(connection, case)
         if str(case["state"]) != "resolved":
-            raise ValueError(
-                f"fundamentals review remains unresolved for {identity}"
-            )
+            raise ValueError(f"fundamentals review remains unresolved for {identity}")
         outcome = str(case["disposition"] or "")
         if outcome not in ANOMALY_RESOLUTION_OUTCOMES - {"deferred"}:
-            raise ValueError(
-                f"fundamentals review has no final disposition for {identity}"
-            )
+            raise ValueError(f"fundamentals review has no final disposition for {identity}")
         resolved_at = _anomaly_text(
             "anomaly resolved_at",
             case["resolved_at"],
@@ -6029,8 +5808,7 @@ def build_scheduler_recovery_evidence(
     missing = [timer for timer in TIMER_NAMES if timer not in status]
     if missing:
         raise ValueError(
-            "scheduler recovery evidence is missing managed timers: "
-            + ", ".join(missing)
+            "scheduler recovery evidence is missing managed timers: " + ", ".join(missing)
         )
     timers: dict[str, dict[str, Any]] = {}
     allowed_fields = (
@@ -6057,13 +5835,9 @@ def build_scheduler_recovery_evidence(
             value = raw.get(field_name)
             if field_name in {"enabled", "active", "runtime_verified"}:
                 if not isinstance(value, bool):
-                    raise ValueError(
-                        f"scheduler {timer} field {field_name} must be boolean"
-                    )
+                    raise ValueError(f"scheduler {timer} field {field_name} must be boolean")
             elif not isinstance(value, str) or not value.strip():
-                raise ValueError(
-                    f"scheduler {timer} field {field_name} is required"
-                )
+                raise ValueError(f"scheduler {timer} field {field_name} is required")
             normalized[field_name] = value
         timers[timer] = normalized
     moment = observed_at or datetime.now(UTC)
@@ -6154,15 +5928,9 @@ def _prepare_producer_recovery(
     if proof_kind not in PRODUCER_RECOVERY_PROOF_KINDS:
         raise ValueError(f"unsupported producer recovery proof kind: {proof_kind}")
     _validate_producer_incident_domain(proof_kind, row)
-    if (
-        incident_id != context.incident_id
-        or incident_id != str(row["incident_id"])
-    ):
+    if incident_id != context.incident_id or incident_id != str(row["incident_id"]):
         raise ValueError("producer recovery incident id is stale or mismatched")
-    if (
-        fingerprint != context.fingerprint
-        or fingerprint != str(row["fingerprint"])
-    ):
+    if fingerprint != context.fingerprint or fingerprint != str(row["fingerprint"]):
         raise ValueError("producer recovery fingerprint is stale or mismatched")
     if generation_event_id != context.generation_event_id:
         raise ValueError("producer recovery generation is stale")
@@ -6213,9 +5981,7 @@ def _prepare_producer_recovery(
     if proof_kind == "fundamentals_review_reconciled":
         current_observation = _fundamentals_review_observation(connection, row)
         if observation != current_observation:
-            raise ValueError(
-                "fundamentals review evidence changed after reconciliation preview"
-            )
+            raise ValueError("fundamentals review evidence changed after reconciliation preview")
     if proof_kind == "daily_cycle_certified_v3":
         _validate_daily_cycle_proof_timing(
             observed_at=observed,
@@ -6231,17 +5997,11 @@ def _prepare_producer_recovery(
         if current_job is None:
             raise ValueError("daily-cycle recovery job receipt is missing")
         try:
-            current_observation = _daily_cycle_v3_receipt(
-                _job_run_from_row(current_job)
-            )
+            current_observation = _daily_cycle_v3_receipt(_job_run_from_row(current_job))
         except (TypeError, ValueError) as exc:
             raise ValueError("daily-cycle recovery job evidence changed") from exc
-        current_receipt = {
-            key: current_observation[key] for key in ("job", "result", "safety")
-        }
-        recorded_receipt = {
-            key: observation[key] for key in ("job", "result", "safety")
-        }
+        current_receipt = {key: current_observation[key] for key in ("job", "result", "safety")}
+        recorded_receipt = {key: observation[key] for key in ("job", "result", "safety")}
         if recorded_receipt != current_receipt:
             raise ValueError("daily-cycle recovery job evidence changed")
         latest_job = connection.execute(
@@ -6263,9 +6023,7 @@ def _prepare_producer_recovery(
         proof_kind=proof_kind,
         observed_at=observed,
         observation=observation,
-        observation_sha256=hashlib.sha256(
-            observation_json.encode("utf-8")
-        ).hexdigest(),
+        observation_sha256=hashlib.sha256(observation_json.encode("utf-8")).hexdigest(),
     )
 
 
@@ -6277,18 +6035,19 @@ def _validate_producer_observation(
     observation: Mapping[str, Any],
 ) -> None:
     if proof_kind == "daily_cycle_certified_v3":
-        if (
-            producer != "aios refresh-us-daily"
-            or fingerprint != "daily:us-cycle:failure"
-        ):
+        if producer != "aios refresh-us-daily" or fingerprint != "daily:us-cycle:failure":
             raise ValueError("daily-cycle recovery producer or fingerprint is invalid")
-        if set(observation) != {
-            "contract_id",
-            "job",
-            "readiness",
-            "result",
-            "safety",
-        } or observation.get("contract_id") != "us-daily-cycle-recovery.v3":
+        if (
+            set(observation)
+            != {
+                "contract_id",
+                "job",
+                "readiness",
+                "result",
+                "safety",
+            }
+            or observation.get("contract_id") != "us-daily-cycle-recovery.v3"
+        ):
             raise ValueError("daily-cycle recovery contract is invalid")
         job = observation.get("job")
         result = observation.get("result")
@@ -6308,10 +6067,7 @@ def _validate_producer_observation(
             "target_session",
         }:
             raise ValueError("daily-cycle recovery job identity is invalid")
-        if (
-            job.get("job_name") != "us-daily-refresh"
-            or job.get("state") != "success"
-        ):
+        if job.get("job_name") != "us-daily-refresh" or job.get("state") != "success":
             raise ValueError("daily-cycle recovery requires a successful daily job")
         _incident_action_text("daily-cycle run id", job.get("run_id"))
         _incident_action_text("daily-cycle job detail", job.get("detail"))
@@ -6340,16 +6096,17 @@ def _validate_producer_observation(
         try:
             target = date.fromisoformat(target_text).isoformat()
         except ValueError as exc:
-            raise ValueError(
-                "daily-cycle target session must be an ISO date"
-            ) from exc
+            raise ValueError("daily-cycle target session must be an ISO date") from exc
         if target != target_text:
             raise ValueError("daily-cycle target session must be canonical")
         from aios.market_calendar import latest_completed_us_equity_session
 
-        if latest_completed_us_equity_session(
-            _incident_datetime(started_at, label="daily-cycle job started_at")
-        ).isoformat() != target:
+        if (
+            latest_completed_us_equity_session(
+                _incident_datetime(started_at, label="daily-cycle job started_at")
+            ).isoformat()
+            != target
+        ):
             raise ValueError("daily-cycle target does not match its job start time")
         if set(result) != {
             "benchmark_rows",
@@ -6368,18 +6125,24 @@ def _validate_producer_observation(
             raise ValueError("daily-cycle recovery result schema is invalid")
         _validate_daily_cycle_result(job, result, target)
         payload_json = _incident_json(result, label="daily-cycle job payload")
-        if _incident_sha256(
-            "daily-cycle job payload",
-            job.get("payload_sha256"),
-        ) != hashlib.sha256(payload_json.encode("utf-8")).hexdigest():
+        if (
+            _incident_sha256(
+                "daily-cycle job payload",
+                job.get("payload_sha256"),
+            )
+            != hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+        ):
             raise ValueError("daily-cycle job payload hash is invalid")
         receipt = {key: value for key, value in job.items() if key != "receipt_sha256"}
         receipt["payload"] = result
         receipt_json = _incident_json(receipt, label="daily-cycle full job receipt")
-        if _incident_sha256(
-            "daily-cycle full job receipt",
-            job.get("receipt_sha256"),
-        ) != hashlib.sha256(receipt_json.encode("utf-8")).hexdigest():
+        if (
+            _incident_sha256(
+                "daily-cycle full job receipt",
+                job.get("receipt_sha256"),
+            )
+            != hashlib.sha256(receipt_json.encode("utf-8")).hexdigest()
+        ):
             raise ValueError("daily-cycle full job receipt hash is invalid")
         if observation.get("safety") != {
             "broker_action": False,
@@ -6394,10 +6157,7 @@ def _validate_producer_observation(
         "daily_cycle_certified",
         "daily_cycle_readiness_certified",
     }:
-        if (
-            producer != "aios refresh-us-daily"
-            or fingerprint != "daily:us-cycle:failure"
-        ):
+        if producer != "aios refresh-us-daily" or fingerprint != "daily:us-cycle:failure":
             raise ValueError("daily-cycle recovery producer or fingerprint is invalid")
         expected_contract = (
             "us-daily-cycle-recovery.v2"
@@ -6425,10 +6185,7 @@ def _validate_producer_observation(
             "payload_sha256",
         }:
             raise ValueError("daily-cycle recovery job identity is invalid")
-        if (
-            job.get("job_name") != "us-daily-refresh"
-            or job.get("state") != "success"
-        ):
+        if job.get("job_name") != "us-daily-refresh" or job.get("state") != "success":
             raise ValueError("daily-cycle recovery requires a successful daily job")
         _incident_action_text("daily-cycle run id", job.get("run_id"))
         _incident_time(job.get("started_at"), label="daily-cycle job started_at")
@@ -6440,9 +6197,7 @@ def _validate_producer_observation(
         try:
             target = date.fromisoformat(target_text).isoformat()
         except ValueError as exc:
-            raise ValueError(
-                "daily-cycle target session must be an ISO date"
-            ) from exc
+            raise ValueError("daily-cycle target session must be an ISO date") from exc
         _incident_sha256("daily-cycle job payload", job.get("payload_sha256"))
         if set(result) != {
             "benchmark_rows",
@@ -6475,17 +6230,13 @@ def _validate_producer_observation(
             producer != "aios alert-reconcile-fundamentals"
             or fingerprint != "refresh:fundamentals:partial"
         ):
-            raise ValueError(
-                "fundamentals recovery producer or fingerprint is invalid"
-            )
+            raise ValueError("fundamentals recovery producer or fingerprint is invalid")
         if set(observation) != {
             "contract_id",
             "incident",
             "reviewed_cases",
             "safety",
-        } or observation.get("contract_id") != (
-            "fundamentals-review-reconciliation.v1"
-        ):
+        } or observation.get("contract_id") != ("fundamentals-review-reconciliation.v1"):
             raise ValueError("fundamentals recovery contract is invalid")
         incident = observation.get("incident")
         if not isinstance(incident, Mapping) or set(incident) != {
@@ -6539,12 +6290,9 @@ def _validate_producer_observation(
             if (
                 case.get("rule") != SEC_FUNDAMENTALS_COVERAGE_RULE
                 or case.get("state") != "resolved"
-                or case.get("resolution_outcome")
-                not in ANOMALY_RESOLUTION_OUTCOMES - {"deferred"}
+                or case.get("resolution_outcome") not in ANOMALY_RESOLUTION_OUTCOMES - {"deferred"}
             ):
-                raise ValueError(
-                    "fundamentals recovery case has no final governed disposition"
-                )
+                raise ValueError("fundamentals recovery case has no final governed disposition")
             _incident_time(
                 case.get("resolved_at"),
                 label="fundamentals recovery case resolved_at",
@@ -6558,9 +6306,7 @@ def _validate_producer_observation(
                 case.get("resolution_event_sha256"),
             )
         if observed_identities != identities:
-            raise ValueError(
-                "fundamentals recovery cases do not match incident identities"
-            )
+            raise ValueError("fundamentals recovery cases do not match incident identities")
         if observation.get("safety") != {
             "research_data_changed": False,
             "readiness_overridden": False,
@@ -6570,24 +6316,17 @@ def _validate_producer_observation(
             raise ValueError("fundamentals recovery safety contract is invalid")
         return
     if proof_kind == "scheduler_runtime_verified":
-        if (
-            producer != "aios scheduler-status"
-            or fingerprint != "scheduler:runtime-unverified"
-        ):
+        if producer != "aios scheduler-status" or fingerprint != "scheduler:runtime-unverified":
             raise ValueError("scheduler recovery producer or fingerprint is invalid")
         timers = observation.get("timers")
         if not isinstance(timers, Mapping) or set(timers) != set(TIMER_NAMES):
-            raise ValueError(
-                "scheduler recovery observation must cover every managed timer"
-            )
+            raise ValueError("scheduler recovery observation must cover every managed timer")
         for timer in TIMER_NAMES:
             state = timers.get(timer)
             if not isinstance(state, Mapping):
                 raise ValueError(f"scheduler recovery status for {timer} is invalid")
             if state.get("runtime_verified") is not True:
-                raise ValueError(
-                    "scheduler recovery cannot use file-only or sandbox status"
-                )
+                raise ValueError("scheduler recovery cannot use file-only or sandbox status")
         return
     raise ValueError(f"unsupported producer recovery proof kind: {proof_kind}")
 
@@ -6646,9 +6385,7 @@ def _daily_cycle_v3_receipt(job: JobRun) -> dict[str, Any]:
         receipt_material,
         label="daily-cycle full job receipt",
     )
-    job_identity["receipt_sha256"] = hashlib.sha256(
-        receipt_json.encode("utf-8")
-    ).hexdigest()
+    job_identity["receipt_sha256"] = hashlib.sha256(receipt_json.encode("utf-8")).hexdigest()
     return {
         "job": job_identity,
         "result": job.payload,
@@ -6780,9 +6517,7 @@ def _validate_daily_cycle_v3_readiness(
     try:
         generated_on = date.fromisoformat(generated_on_text)
     except ValueError as exc:
-        raise ValueError(
-            "daily-cycle readiness generated_on must be an ISO date"
-        ) from exc
+        raise ValueError("daily-cycle readiness generated_on must be an ISO date") from exc
     if generated_on.isoformat() != generated_on_text:
         raise ValueError("daily-cycle readiness generated_on must be canonical")
     # The target is the last completed market session, while its recovery
@@ -6810,13 +6545,9 @@ def _validate_daily_cycle_v3_readiness(
         try:
             parsed = date.fromisoformat(text)
         except ValueError as exc:
-            raise ValueError(
-                f"daily-cycle readiness {field_name} must be an ISO date"
-            ) from exc
+            raise ValueError(f"daily-cycle readiness {field_name} must be an ISO date") from exc
         if parsed.isoformat() != text:
-            raise ValueError(
-                f"daily-cycle readiness {field_name} must be canonical"
-            )
+            raise ValueError(f"daily-cycle readiness {field_name} must be canonical")
         date_fields[field_name] = parsed
     certified_from = date_fields["certified_research_from"]
     if certified_from is None or certified_from > target_date:
@@ -6829,9 +6560,7 @@ def _validate_daily_cycle_v3_readiness(
     ):
         value = date_fields[field_name]
         if value is None or value > generated_on:
-            raise ValueError(
-                f"daily-cycle readiness {field_name} exceeds its generation date"
-            )
+            raise ValueError(f"daily-cycle readiness {field_name} exceeds its generation date")
     checks = report.get("checks")
     if not isinstance(checks, list) or len(checks) != len(DAILY_READINESS_CHECKS):
         raise ValueError("daily-cycle readiness checks are incomplete")
@@ -6972,9 +6701,7 @@ def _validate_daily_cycle_readiness(
     try:
         date.fromisoformat(generated_on)
     except ValueError as exc:
-        raise ValueError(
-            "daily-cycle readiness generated_on must be an ISO date"
-        ) from exc
+        raise ValueError("daily-cycle readiness generated_on must be an ISO date") from exc
     checks = report.get("checks")
     if not isinstance(checks, list) or not checks:
         raise ValueError("daily-cycle readiness checks are missing")
@@ -7064,22 +6791,16 @@ def _manual_action_proof(row: sqlite3.Row, payload: Mapping[str, Any]) -> dict[s
         or proof.get("created_at") != row["created_at"]
     ):
         raise ValueError("incident action audit proof does not match its event")
-    if _incident_action_text("incident action actor", proof.get("actor")) != proof.get(
-        "actor"
-    ):
+    if _incident_action_text("incident action actor", proof.get("actor")) != proof.get("actor"):
         raise ValueError("incident action actor is not canonical")
-    if _incident_action_text("incident action note", proof.get("note")) != proof.get(
-        "note"
-    ):
+    if _incident_action_text("incident action note", proof.get("note")) != proof.get("note"):
         raise ValueError("incident action note is not canonical")
     outcome = proof.get("resolution_outcome")
     if proof.get("event_type") == "resolved":
         if _manual_incident_resolution_outcome(outcome) != outcome:
             raise ValueError("incident resolution outcome is not canonical")
     elif outcome is not None:
-        raise ValueError(
-            "non-resolution incident action cannot have a resolution outcome"
-        )
+        raise ValueError("non-resolution incident action cannot have a resolution outcome")
     if _incident_sha256(
         "expected incident evidence",
         proof.get("expected_evidence_sha256"),
@@ -7152,9 +6873,7 @@ def _producer_recovery_proof(
         "producer recovery observation",
         proof.get("observation_sha256"),
     )
-    if hashlib.sha256(observation_json.encode("utf-8")).hexdigest() != (
-        observation_sha256
-    ):
+    if hashlib.sha256(observation_json.encode("utf-8")).hexdigest() != (observation_sha256):
         raise ValueError("producer recovery observation does not match its SHA-256")
     _incident_sha256(
         "expected incident evidence",
@@ -7203,17 +6922,11 @@ def _incident_event_from_row(
                 "note": str(proof["note"]),
                 "resolution_outcome": proof.get("resolution_outcome"),
                 "proof_sha256": str(proof["proof_sha256"]),
-                "expected_evidence_sha256": str(
-                    proof["expected_evidence_sha256"]
-                ),
-                "resulting_evidence_sha256": str(
-                    proof["resulting_evidence_sha256"]
-                ),
+                "expected_evidence_sha256": str(proof["expected_evidence_sha256"]),
+                "resulting_evidence_sha256": str(proof["resulting_evidence_sha256"]),
             }
             if "transitioned_state" in proof:
-                manual_fields["transitioned_state"] = bool(
-                    proof["transitioned_state"]
-                )
+                manual_fields["transitioned_state"] = bool(proof["transitioned_state"])
             event.update(manual_fields)
         elif has_producer:
             proof = _producer_recovery_proof(row, payload)
@@ -7222,12 +6935,8 @@ def _incident_event_from_row(
                     "producer": str(proof["producer"]),
                     "proof_kind": str(proof["proof_kind"]),
                     "proof_sha256": str(proof["proof_sha256"]),
-                    "expected_evidence_sha256": str(
-                        proof["expected_evidence_sha256"]
-                    ),
-                    "resulting_evidence_sha256": str(
-                        proof["resulting_evidence_sha256"]
-                    ),
+                    "expected_evidence_sha256": str(proof["expected_evidence_sha256"]),
+                    "resulting_evidence_sha256": str(proof["resulting_evidence_sha256"]),
                     "transitioned_state": bool(proof["transitioned_state"]),
                 }
             )
@@ -7244,9 +6953,7 @@ def classify_incident_resolution(
     row: sqlite3.Row,
 ) -> IncidentResolutionAssessment:
     events = _incident_events_for_row(connection, row)
-    generations = [
-        event for event in events if event["event_type"] in {"opened", "reopened"}
-    ]
+    generations = [event for event in events if event["event_type"] in {"opened", "reopened"}]
     generation = generations[-1] if generations else None
     synthetic = (
         str(row["code"]),
@@ -7256,9 +6963,7 @@ def classify_incident_resolution(
         return IncidentResolutionAssessment(
             resolution_proof_status="not_applicable",
             operationally_blocking=not synthetic,
-            generation_event_id=(
-                str(generation["event_id"]) if generation is not None else None
-            ),
+            generation_event_id=(str(generation["event_id"]) if generation is not None else None),
         )
     if generation is None:
         return IncidentResolutionAssessment(
@@ -7293,9 +6998,7 @@ def classify_incident_resolution(
             if proof.get("event_type") != "resolved":
                 raise ValueError("manual resolution proof is not a resolved event")
             if proof.get("resulting_evidence_sha256") != current_evidence:
-                raise ValueError(
-                    "manual resolution proof does not match current incident evidence"
-                )
+                raise ValueError("manual resolution proof does not match current incident evidence")
             generation_at = _incident_datetime(
                 str(generation["created_at"]),
                 label="incident generation time",
@@ -7311,9 +7014,7 @@ def classify_incident_resolution(
             if "transitioned_state" in proof and (
                 bool(proof["transitioned_state"]) != transitioned_state
             ):
-                raise ValueError(
-                    "manual resolution transition claim does not match lifecycle"
-                )
+                raise ValueError("manual resolution transition claim does not match lifecycle")
             if prior_resolutions:
                 prior_resolution_at = _incident_datetime(
                     str(prior_resolutions[-1]["created_at"]),
@@ -7321,13 +7022,11 @@ def classify_incident_resolution(
                 )
                 if resolution_at <= prior_resolution_at:
                     raise ValueError(
-                        "manual resolution attestation is not later than the "
-                        "prior resolution"
+                        "manual resolution attestation is not later than the prior resolution"
                     )
                 if proof.get("expected_evidence_sha256") != current_evidence:
                     raise ValueError(
-                        "manual resolution attestation does not match current "
-                        "incident evidence"
+                        "manual resolution attestation does not match current incident evidence"
                     )
             status = (
                 "manual_verified_recovery"
@@ -7339,15 +7038,11 @@ def classify_incident_resolution(
             proof_kind = str(proof["proof_kind"])
             _validate_producer_incident_domain(proof_kind, row)
             if proof.get("fingerprint") != row["fingerprint"]:
-                raise ValueError(
-                    "producer recovery fingerprint does not match the incident"
-                )
+                raise ValueError("producer recovery fingerprint does not match the incident")
             if proof.get("current_generation_event_id") != generation["event_id"]:
                 raise ValueError("producer recovery proof is for a stale generation")
             if proof.get("resulting_evidence_sha256") != current_evidence:
-                raise ValueError(
-                    "producer recovery proof does not match current incident evidence"
-                )
+                raise ValueError("producer recovery proof does not match current incident evidence")
             observed_at = _incident_datetime(
                 str(proof["observed_at"]),
                 label="producer recovery observation time",
@@ -7361,13 +7056,9 @@ def classify_incident_resolution(
                 label="producer recovery event time",
             )
             if observed_at < generation_at:
-                raise ValueError(
-                    "producer recovery observation predates its generation"
-                )
+                raise ValueError("producer recovery observation predates its generation")
             if observed_at > resolution_at:
-                raise ValueError(
-                    "producer recovery observation is later than its event"
-                )
+                raise ValueError("producer recovery observation is later than its event")
             if proof_kind == "daily_cycle_certified_v3":
                 _validate_daily_cycle_proof_timing(
                     observed_at=str(proof["observed_at"]),
@@ -7383,13 +7074,10 @@ def classify_incident_resolution(
                 )
                 if observed_at <= prior_resolution_at:
                     raise ValueError(
-                        "producer recovery attestation is not later than the "
-                        "prior resolution"
+                        "producer recovery attestation is not later than the prior resolution"
                     )
             if bool(proof.get("transitioned_state")) != (not prior_resolutions):
-                raise ValueError(
-                    "producer recovery transition claim does not match lifecycle"
-                )
+                raise ValueError("producer recovery transition claim does not match lifecycle")
             status = "producer_verified_recovery"
         else:
             status = "legacy_unproven"
@@ -7397,9 +7085,7 @@ def classify_incident_resolution(
         status = "invalid"
     return IncidentResolutionAssessment(
         resolution_proof_status=status,
-        operationally_blocking=(
-            status in {"legacy_unproven", "invalid"} and not synthetic
-        ),
+        operationally_blocking=(status in {"legacy_unproven", "invalid"} and not synthetic),
         generation_event_id=str(generation["event_id"]),
     )
 
@@ -7415,8 +7101,7 @@ def _provider_response_json(response: dict[str, Any]) -> str:
     unknown = sorted(set(response) - SAFE_PROVIDER_RESPONSE_FIELDS)
     if unknown:
         raise ValueError(
-            "provider response metadata contains unsupported fields: "
-            + ", ".join(unknown)
+            "provider response metadata contains unsupported fields: " + ", ".join(unknown)
         )
     for key, value in response.items():
         if value is not None and not isinstance(value, (bool, int, str)):
@@ -7465,17 +7150,10 @@ def _incident_from_row(
     assessment: IncidentResolutionAssessment | None = None,
     resolution_proof_status: str | None = None,
 ) -> Incident:
-    status = (
-        resolution_proof_status
-        or (
-            assessment.resolution_proof_status
-            if assessment is not None
-            else (
-                "not_applicable"
-                if str(row["state"]) != "resolved"
-                else "legacy_unproven"
-            )
-        )
+    status = resolution_proof_status or (
+        assessment.resolution_proof_status
+        if assessment is not None
+        else ("not_applicable" if str(row["state"]) != "resolved" else "legacy_unproven")
     )
     if status not in INCIDENT_RESOLUTION_PROOF_STATUSES:
         raise ValueError(f"unsupported incident resolution proof status: {status}")
@@ -7486,10 +7164,7 @@ def _incident_from_row(
     operationally_blocking = (
         assessment.operationally_blocking
         if assessment is not None
-        else (
-            str(row["state"]) != "resolved"
-            or status in {"legacy_unproven", "invalid"}
-        )
+        else (str(row["state"]) != "resolved" or status in {"legacy_unproven", "invalid"})
         and not synthetic
     )
     return Incident(
@@ -7529,9 +7204,7 @@ def _anomaly_case_from_row(row: sqlite3.Row | None) -> AnomalyCase:
         raise ValueError("stored anomaly new value is not an object")
     if not isinstance(evidence, dict):
         raise ValueError("stored anomaly evidence is not an object")
-    if not isinstance(checks, list) or any(
-        not isinstance(value, str) for value in checks
-    ):
+    if not isinstance(checks, list) or any(not isinstance(value, str) for value in checks):
         raise ValueError("stored anomaly suggested checks are invalid")
     return AnomalyCase(
         case_id=str(row["case_id"]),
@@ -7557,28 +7230,16 @@ def _anomaly_case_from_row(row: sqlite3.Row | None) -> AnomalyCase:
         evidence_sha256=str(row["current_evidence_sha256"]),
         last_scan_id=str(row["last_scan_id"]),
         acknowledged_at=(
-            str(row["acknowledged_at"])
-            if row["acknowledged_at"] is not None
-            else None
+            str(row["acknowledged_at"]) if row["acknowledged_at"] is not None else None
         ),
-        resolution_outcome=(
-            str(row["disposition"]) if row["disposition"] is not None else None
-        ),
+        resolution_outcome=(str(row["disposition"]) if row["disposition"] is not None else None),
         resolution_note=(
-            str(row["resolution_note"])
-            if row["resolution_note"] is not None
-            else None
+            str(row["resolution_note"]) if row["resolution_note"] is not None else None
         ),
         resolved_at=str(row["resolved_at"]) if row["resolved_at"] is not None else None,
-        next_review_at=(
-            str(row["next_review_at"])
-            if row["next_review_at"] is not None
-            else None
-        ),
+        next_review_at=(str(row["next_review_at"]) if row["next_review_at"] is not None else None),
         verification_scan_id=(
-            str(row["verification_scan_id"])
-            if row["verification_scan_id"] is not None
-            else None
+            str(row["verification_scan_id"]) if row["verification_scan_id"] is not None else None
         ),
     )
 
@@ -7587,18 +7248,12 @@ def _notification_from_row(row: sqlite3.Row) -> NotificationMessage:
     return NotificationMessage(
         notification_id=str(row["notification_id"]),
         idempotency_key=str(row["idempotency_key"]),
-        incident_id=(
-            str(row["incident_id"]) if row["incident_id"] is not None else None
-        ),
+        incident_id=(str(row["incident_id"]) if row["incident_id"] is not None else None),
         source_event_id=(
-            str(row["source_event_id"])
-            if row["source_event_id"] is not None
-            else None
+            str(row["source_event_id"]) if row["source_event_id"] is not None else None
         ),
         route_activation_id=(
-            str(row["route_activation_id"])
-            if row["route_activation_id"] is not None
-            else None
+            str(row["route_activation_id"]) if row["route_activation_id"] is not None else None
         ),
         depends_on_notification_id=(
             str(row["depends_on_notification_id"])
@@ -7618,22 +7273,14 @@ def _notification_from_row(row: sqlite3.Row) -> NotificationMessage:
         attempt_count=int(row["attempt_count"]),
         lease_token=str(row["lease_token"]) if row["lease_token"] is not None else None,
         lease_expires_at=(
-            str(row["lease_expires_at"])
-            if row["lease_expires_at"] is not None
-            else None
+            str(row["lease_expires_at"]) if row["lease_expires_at"] is not None else None
         ),
-        delivered_at=(
-            str(row["delivered_at"]) if row["delivered_at"] is not None else None
-        ),
+        delivered_at=(str(row["delivered_at"]) if row["delivered_at"] is not None else None),
         dead_lettered_at=(
-            str(row["dead_lettered_at"])
-            if row["dead_lettered_at"] is not None
-            else None
+            str(row["dead_lettered_at"]) if row["dead_lettered_at"] is not None else None
         ),
         last_error_type=(
-            str(row["last_error_type"])
-            if row["last_error_type"] is not None
-            else None
+            str(row["last_error_type"]) if row["last_error_type"] is not None else None
         ),
     )
 
@@ -7647,18 +7294,12 @@ def _delivery_from_row(row: sqlite3.Row) -> NotificationDelivery:
         route_alias=str(row["route_alias"]),
         state=str(row["state"]),
         started_at=str(row["started_at"]),
-        finished_at=(
-            str(row["finished_at"]) if row["finished_at"] is not None else None
-        ),
+        finished_at=(str(row["finished_at"]) if row["finished_at"] is not None else None),
         provider_message_id=(
-            str(row["provider_message_id"])
-            if row["provider_message_id"] is not None
-            else None
+            str(row["provider_message_id"]) if row["provider_message_id"] is not None else None
         ),
         provider_response=json.loads(row["provider_response_json"]),
-        error_type=(
-            str(row["error_type"]) if row["error_type"] is not None else None
-        ),
+        error_type=(str(row["error_type"]) if row["error_type"] is not None else None),
         retry_at=str(row["retry_at"]) if row["retry_at"] is not None else None,
     )
 
@@ -7671,12 +7312,8 @@ def _notification_route_from_row(row: sqlite3.Row) -> NotificationRoute:
         activation_id=str(row["activation_id"]),
         state=str(row["state"]),
         config_fingerprint=str(row["config_fingerprint"]),
-        enabled_at=(
-            str(row["enabled_at"]) if row["enabled_at"] is not None else None
-        ),
-        disabled_at=(
-            str(row["disabled_at"]) if row["disabled_at"] is not None else None
-        ),
+        enabled_at=(str(row["enabled_at"]) if row["enabled_at"] is not None else None),
+        disabled_at=(str(row["disabled_at"]) if row["disabled_at"] is not None else None),
         updated_at=str(row["updated_at"]),
     )
 

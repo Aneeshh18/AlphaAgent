@@ -49,9 +49,7 @@ def _init_git_repo(root: Path) -> None:
 
 
 def _result(**overrides) -> QVBacktestResult:
-    config = QVBacktestConfig(
-        start="2025-01-01", end="2025-04-01", universe_id="sp500"
-    )
+    config = QVBacktestConfig(start="2025-01-01", end="2025-04-01", universe_id="sp500")
     return QVBacktestResult(config=config, tickers=("AAA", "BBB"), **overrides)
 
 
@@ -376,13 +374,21 @@ def test_list_experiments_filters_by_purpose(tmp_path) -> None:
     experiments_dir = tmp_path / "experiments"
 
     register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     register_experiment(
-        result=_result(), purpose="frozen", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="frozen",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
 
@@ -419,17 +425,22 @@ def test_compare_experiments_builds_a_row_per_experiment(tmp_path) -> None:
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
-    config = QVBacktestConfig(
-        start="2025-01-01", end="2025-04-01", universe_id="sp500", top_n=20
-    )
+    config = QVBacktestConfig(start="2025-01-01", end="2025-04-01", universe_id="sp500", top_n=20)
     second = register_experiment(
         result=QVBacktestResult(config=config, tickers=("AAA", "BBB")),
-        purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
 
@@ -460,15 +471,22 @@ def test_compare_experiments_flags_an_incomparable_window(tmp_path) -> None:
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     config = QVBacktestConfig(start="2020-01-01", end="2021-01-01", universe_id="sp500")
     second = register_experiment(
         result=QVBacktestResult(config=config, tickers=("AAA",)),
-        purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
 
@@ -490,8 +508,12 @@ def test_compare_experiments_fails_closed_on_a_missing_id(tmp_path) -> None:
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     with pytest.raises(ValueError, match="no registered experiment"):
@@ -561,13 +583,21 @@ def test_compare_experiments_flags_a_shared_policy_identity(tmp_path) -> None:
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     second = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     comparison = compare_experiments(
@@ -590,13 +620,21 @@ def test_compare_experiments_flags_a_divergent_policy_identity(tmp_path) -> None
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     second = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
         policy=policy_snapshot(research_version="v2-experimental"),
     )
@@ -622,13 +660,21 @@ def test_compare_experiments_reports_incomparable_policy_for_legacy_documents(
     experiments_dir = tmp_path / "experiments"
 
     first = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     second = register_experiment(
-        result=_result(), purpose="exploratory", artifact_path=artifact_path,
-        store=_evidence(), db_path=db_path, project_root=repo_root,
+        result=_result(),
+        purpose="exploratory",
+        artifact_path=artifact_path,
+        store=_evidence(),
+        db_path=db_path,
+        project_root=repo_root,
         experiments_dir=experiments_dir,
     )
     # Simulate a legacy document by rewriting the stored file without `policy`.

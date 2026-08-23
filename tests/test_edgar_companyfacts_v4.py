@@ -69,6 +69,37 @@ def test_v4_resolves_existing_revenue_concepts_by_declared_precedence() -> None:
     assert v4_metadata["revenue_policy"] == "base_concept_precedence"
 
 
+def test_fresh_extract_supports_the_receipt_activated_v4_parser(monkeypatch) -> None:
+    facts = json.loads(
+        _payload(
+            1,
+            {
+                "Revenues": [_fact(8_065_000_000)],
+                "RevenueFromContractWithCustomerExcludingAssessedTax": [_fact(7_053_000_000)],
+            },
+        )
+    )
+    monkeypatch.setattr(
+        edgar,
+        "fetch_submissions",
+        lambda *_args, **_kwargs: {
+            "cik": 1,
+            "name": "Revenue Policy Test",
+            "exchanges": [],
+        },
+    )
+
+    rows, metadata = edgar.extract_fundamentals(
+        "TEST",
+        1,
+        facts_payload=facts,
+        companyfacts_parser_version=edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+    )
+
+    assert [row["value"] for row in rows if row["metric"] == "revenue"] == [8_065_000_000.0]
+    assert metadata["revenue_policy"] == "base_concept_precedence"
+
+
 def test_v4_keeps_non_revenue_concept_conflicts_fail_closed() -> None:
     payload = _payload(
         1,
@@ -177,9 +208,7 @@ def test_v4_valero_derivation_outranks_generic_revenue() -> None:
         1_035_002,
         {
             "Revenues": [_fact(110_000_000_000)],
-            "RevenueFromContractWithCustomerIncludingAssessedTax": [
-                _fact(122_700_000_000)
-            ],
+            "RevenueFromContractWithCustomerIncludingAssessedTax": [_fact(122_700_000_000)],
             "ExciseAndSalesTaxes": [_fact(6_700_000_000)],
         },
     )

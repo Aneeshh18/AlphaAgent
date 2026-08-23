@@ -252,9 +252,7 @@ def load_paper_monitor() -> dict:
         if value:
             path = Path(str(value))
             monitor[key] = str(
-                path.resolve()
-                if path.is_absolute()
-                else (settings.project_root / path).resolve()
+                path.resolve() if path.is_absolute() else (settings.project_root / path).resolve()
             )
     return monitor
 
@@ -523,9 +521,7 @@ def _render_paper_workflow(model: PaperViewModel) -> None:
     render_pipeline_stepper(model.stages)
 
 
-def _execute_paper_proposal_from_dashboard(
-    account_path: Path, proposal_path: Path
-) -> dict:
+def _execute_paper_proposal_from_dashboard(account_path: Path, proposal_path: Path) -> dict:
     """Record one simulated fill using the exact call chain `aios paper-execute` uses.
 
     Every safety property of the CLI command is reproduced: the maintenance
@@ -553,9 +549,7 @@ def _execute_paper_proposal_from_dashboard(
         os.umask(previous_umask)
 
 
-def _render_paper_record_action(
-    monitor: dict, account_path: Path, proposal_path: Path
-) -> None:
+def _render_paper_record_action(monitor: dict, account_path: Path, proposal_path: Path) -> None:
     """One deliberate, explicit confirmation to record a simulated fill.
 
     This is the only write path in an otherwise read-only dashboard. It
@@ -576,9 +570,7 @@ def _render_paper_record_action(
         )
         try:
             with store_scope(read_only=True) as store:
-                review = review_paper_proposal_execution(
-                    account_path, proposal_path, store
-                )
+                review = review_paper_proposal_execution(account_path, proposal_path, store)
         except Exception as exc:
             st.error("The read-only pre-fill review failed and nothing was recorded.")
             with st.expander("Technical error details"):
@@ -600,8 +592,7 @@ def _render_paper_record_action(
         trade_count = review.get("projected_trade_count", 0)
         modeled_costs = review.get("projected_transaction_costs", 0.0)
         st.write(
-            f"Projected: {trade_count} simulated trade(s), "
-            f"${modeled_costs:,.2f} modeled costs."
+            f"Projected: {trade_count} simulated trade(s), ${modeled_costs:,.2f} modeled costs."
         )
         acknowledged = st.checkbox(
             "I understand this records a local, simulation-only fill. "
@@ -615,9 +606,7 @@ def _render_paper_record_action(
             key="paper_record_button",
         ):
             try:
-                result = _execute_paper_proposal_from_dashboard(
-                    account_path, proposal_path
-                )
+                result = _execute_paper_proposal_from_dashboard(account_path, proposal_path)
             except (MaintenanceLockBusyError, MaintenanceLockError) as exc:
                 st.warning(f"Another AIOS mutation workflow is already running. {exc}")
                 return
@@ -661,10 +650,7 @@ def _render_stress_review(
         if model.state not in {"complete", "partial"}:
             if model.blockers:
                 st.markdown(
-                    "\n".join(
-                        f"- {blocker.replace('_', ' ')}"
-                        for blocker in model.blockers
-                    )
+                    "\n".join(f"- {blocker.replace('_', ' ')}" for blocker in model.blockers)
                 )
             if review_error:
                 with st.expander("Technical error details"):
@@ -721,23 +707,13 @@ def _render_stress_review(
                 [
                     {
                         "Scenario": row.label,
-                        "State": (
-                            "Calculated"
-                            if row.status == "calculated"
-                            else "Withheld"
-                        ),
-                        "Loss": (
-                            f"${row.loss:,.0f}" if row.loss is not None else "Withheld"
-                        ),
+                        "State": ("Calculated" if row.status == "calculated" else "Withheld"),
+                        "Loss": (f"${row.loss:,.0f}" if row.loss is not None else "Withheld"),
                         "Loss / equity": (
-                            f"{row.loss_pct:.1%}"
-                            if row.loss_pct is not None
-                            else "Withheld"
+                            f"{row.loss_pct:.1%}" if row.loss_pct is not None else "Withheld"
                         ),
                         "Resulting drawdown": (
-                            f"{row.drawdown:.1%}"
-                            if row.drawdown is not None
-                            else "Withheld"
+                            f"{row.drawdown:.1%}" if row.drawdown is not None else "Withheld"
                         ),
                     }
                     for row in model.fixed_marks
@@ -751,18 +727,10 @@ def _render_stress_review(
                 [
                     {
                         "Scenario": row.label,
-                        "State": (
-                            "Calculated"
-                            if row.status == "calculated"
-                            else "Withheld"
-                        ),
-                        "Loss proxy": (
-                            f"${row.loss:,.0f}" if row.loss is not None else "Withheld"
-                        ),
+                        "State": ("Calculated" if row.status == "calculated" else "Withheld"),
+                        "Loss proxy": (f"${row.loss:,.0f}" if row.loss is not None else "Withheld"),
                         "Loss proxy / equity": (
-                            f"{row.loss_pct:.1%}"
-                            if row.loss_pct is not None
-                            else "Withheld"
+                            f"{row.loss_pct:.1%}" if row.loss_pct is not None else "Withheld"
                         ),
                     }
                     for row in model.statistical_proxies
@@ -785,9 +753,7 @@ def _render_stress_review(
                                 "Target": row.label,
                                 "Business group": row.sector or "Unclassified",
                                 "Loss": f"${row.loss:,.0f}",
-                                "Loss / equity": (
-                                    f"{row.loss_pct_of_starting_equity:.1%}"
-                                ),
+                                "Loss / equity": (f"{row.loss_pct_of_starting_equity:.1%}"),
                             }
                             for row in model.top_position_contributions
                         ]
@@ -803,9 +769,7 @@ def _render_stress_review(
                             {
                                 "Business group": row.label,
                                 "Loss": f"${row.loss:,.0f}",
-                                "Loss / equity": (
-                                    f"{row.loss_pct_of_starting_equity:.1%}"
-                                ),
+                                "Loss / equity": (f"{row.loss_pct_of_starting_equity:.1%}"),
                             }
                             for row in model.top_sector_contributions
                         ]
@@ -826,15 +790,9 @@ def _render_stress_review(
 
         if model.blockers:
             st.warning(
-                "Some dependent calculations were withheld because required evidence "
-                "failed closed."
+                "Some dependent calculations were withheld because required evidence failed closed."
             )
-            st.markdown(
-                "\n".join(
-                    f"- {blocker.replace('_', ' ')}"
-                    for blocker in model.blockers
-                )
-            )
+            st.markdown("\n".join(f"- {blocker.replace('_', ' ')}" for blocker in model.blockers))
 
         if report is not None or review_error:
             payload = report.get("payload", report) if report is not None else {}
@@ -1094,16 +1052,10 @@ def _render_overview(report: dict) -> None:
     model = build_home_view_model(report, monitor, operations)
     unresolved = [row for row in operations.get("incidents", []) if row.get("state") != "resolved"]
     unresolved_cases = [
-        row
-        for row in operations.get("anomaly_cases", [])
-        if row.get("state") != "resolved"
+        row for row in operations.get("anomaly_cases", []) if row.get("state") != "resolved"
     ]
-    critical_incident_count = sum(
-        row.get("severity") == "critical" for row in unresolved
-    )
-    critical_case_count = sum(
-        row.get("severity") == "critical" for row in unresolved_cases
-    )
+    critical_incident_count = sum(row.get("severity") == "critical" for row in unresolved)
+    critical_case_count = sum(row.get("severity") == "critical" for row in unresolved_cases)
     proposal = monitor.get("proposal") if isinstance(monitor, dict) else None
     targets = proposal.get("targets", []) if isinstance(proposal, dict) else []
 
@@ -1260,30 +1212,19 @@ def _render_overview(report: dict) -> None:
                         "No unresolved data-review cases or operating incidents are recorded."
                     )
                 else:
-                    open_reviews = [
-                        ("Data case", row)
-                        for row in unresolved_cases
-                    ] + [
-                        ("Incident", row)
-                        for row in unresolved
+                    open_reviews = [("Data case", row) for row in unresolved_cases] + [
+                        ("Incident", row) for row in unresolved
                     ]
                     open_reviews.sort(
                         key=lambda item: (
                             item[1].get("severity") != "critical",
                             item[0] != "Data case",
-                            str(
-                                item[1].get("case_id")
-                                or item[1].get("incident_id")
-                                or ""
-                            ),
+                            str(item[1].get("case_id") or item[1].get("incident_id") or ""),
                         )
                     )
                     for review_kind, row in open_reviews[:4]:
                         severity = str(row.get("severity") or "unknown").title()
-                        title = str(
-                            row.get("title")
-                            or f"Untitled {review_kind.lower()}"
-                        )
+                        title = str(row.get("title") or f"Untitled {review_kind.lower()}")
                         tone = "danger" if row.get("severity") == "critical" else "warning"
                         st.markdown(
                             f'<div class="aios-incident-row {tone}">'
@@ -1293,9 +1234,7 @@ def _render_overview(report: dict) -> None:
                             unsafe_allow_html=True,
                         )
                     if len(open_reviews) > 4:
-                        st.caption(
-                            f"{len(open_reviews) - 4} more open review(s) in Operations."
-                        )
+                        st.caption(f"{len(open_reviews) - 4} more open review(s) in Operations.")
 
 
 def _render_opportunity_map(
@@ -1564,13 +1503,9 @@ def _next_operator_review(report: dict, operations: dict, monitor: dict | None) 
         row for row in operations.get("incidents", []) if row.get("state") != "resolved"
     ]
     unresolved_cases = [
-        row
-        for row in operations.get("anomaly_cases", [])
-        if row.get("state") != "resolved"
+        row for row in operations.get("anomaly_cases", []) if row.get("state") != "resolved"
     ]
-    critical_cases = [
-        row for row in unresolved_cases if row.get("severity") == "critical"
-    ]
+    critical_cases = [row for row in unresolved_cases if row.get("severity") == "critical"]
     if critical_cases:
         return f"Review critical data-quality case {critical_cases[0]['case_id']}."
     critical_incidents = [row for row in unresolved_incidents if row.get("severity") == "critical"]
@@ -1678,18 +1613,10 @@ def _render_system_control(report: dict) -> None:
     critical_count = int(incident_summary.get("critical_unresolved", len(critical_incidents)))
     anomaly_cases = operations.get("anomaly_cases", [])
     anomaly_summary = operations.get("anomaly_case_summary", {})
-    unresolved_cases = [
-        row for row in anomaly_cases if row.get("state") != "resolved"
-    ]
-    critical_cases = [
-        row for row in unresolved_cases if row.get("severity") == "critical"
-    ]
-    unresolved_case_count = int(
-        anomaly_summary.get("unresolved", len(unresolved_cases))
-    )
-    critical_case_count = int(
-        anomaly_summary.get("critical_unresolved", len(critical_cases))
-    )
+    unresolved_cases = [row for row in anomaly_cases if row.get("state") != "resolved"]
+    critical_cases = [row for row in unresolved_cases if row.get("severity") == "critical"]
+    unresolved_case_count = int(anomaly_summary.get("unresolved", len(unresolved_cases)))
+    critical_case_count = int(anomaly_summary.get("critical_unresolved", len(critical_cases)))
 
     next_review = _next_operator_review(report, operations, monitor)
     if critical_cases:
@@ -1771,18 +1698,11 @@ def _render_system_control(report: dict) -> None:
             (
                 "Open reviews",
                 str(unresolved_case_count + unresolved_count),
-                (
-                    f"{unresolved_case_count} data case(s) · "
-                    f"{unresolved_count} incident(s)"
-                ),
+                (f"{unresolved_case_count} data case(s) · {unresolved_count} incident(s)"),
                 (
                     "danger"
                     if critical_case_count or critical_count
-                    else (
-                        "warning"
-                        if unresolved_case_count or unresolved_count
-                        else "success"
-                    )
+                    else ("warning" if unresolved_case_count or unresolved_count else "success")
                 ),
             ),
         ]
@@ -2219,8 +2139,7 @@ def _render_system_control(report: dict) -> None:
 
         if operations.get("notification_error"):
             st.error(
-                "Alert-delivery history could not be opened. "
-                "Incident history remains available."
+                "Alert-delivery history could not be opened. Incident history remains available."
             )
             with st.popover("Technical detail"):
                 st.code(operations["notification_error"])
@@ -2276,9 +2195,9 @@ def _render_system_control(report: dict) -> None:
                 notification_table = pd.DataFrame(
                     [
                         {
-                            "Created": pd.to_datetime(
-                                row["created_at"], errors="coerce"
-                            ).strftime("%b %d, %Y %H:%M UTC"),
+                            "Created": pd.to_datetime(row["created_at"], errors="coerce").strftime(
+                                "%b %d, %Y %H:%M UTC"
+                            ),
                             "State": state_labels.get(row["state"], row["state"]),
                             "Event": str(row["event_type"]).replace("_", " ").title(),
                             "Severity": str(row["severity"]).title(),
@@ -3054,15 +2973,12 @@ elif view == VIEW_PAPER:
                 "trial_path": monitor.get("trial_path"),
                 "trial_payload_sha256": monitor.get("trial_payload_sha256"),
             }
-            if any(
-                not isinstance(value, str) or not value
-                for value in cache_inputs.values()
-            ):
+            if any(not isinstance(value, str) or not value for value in cache_inputs.values()):
                 raise ValueError("governed stress-review source identities are incomplete")
             scenario_bundle_sha256 = load_scenario_bundle().payload_sha256
-            source_bundle_sha256 = build_stress_source_identity(
-                settings.project_root
-            )["source_bundle_sha256"]
+            source_bundle_sha256 = build_stress_source_identity(settings.project_root)[
+                "source_bundle_sha256"
+            ]
             stress_report = load_proposal_stress_review(
                 **cache_inputs,
                 scenario_bundle_sha256=scenario_bundle_sha256,

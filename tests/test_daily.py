@@ -166,9 +166,7 @@ def test_daily_cycle_recovers_interrupted_run_and_skips_only_after_prior_success
 
     current_store = SimpleNamespace(
         universe_membership_on=lambda universe_id, as_of: (
-            [{"ticker": "TEST"}] * 503
-            if universe_id == "sp500" and as_of == TARGET
-            else []
+            [{"ticker": "TEST"}] * 503 if universe_id == "sp500" and as_of == TARGET else []
         )
     )
     skipped = run_us_daily_cycle(
@@ -177,9 +175,7 @@ def test_daily_cycle_recovers_interrupted_run_and_skips_only_after_prior_success
         operations=ledger,
         benchmark_ingester=lambda _ticker: pytest.fail("already-current run must not fetch"),
         market_close_resolver=lambda *_args: pytest.fail("already-current run must not resolve"),
-        universe_rollforward=lambda **_kwargs: pytest.fail(
-            "already-current run must not review"
-        ),
+        universe_rollforward=lambda **_kwargs: pytest.fail("already-current run must not review"),
         current_refresher=lambda *_args, **_kwargs: pytest.fail(
             "already-current run must not refresh"
         ),

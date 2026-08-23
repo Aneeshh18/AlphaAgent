@@ -98,9 +98,21 @@ def _build_synthetic_india_fixture(store: Store) -> None:
             "close_split_adjusted, source) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
-                TICKER, SECURITY_ID, TICKER, day,
-                close, close, close, close, close,
-                100_000, 0.0, 1.0, True, False, "test",
+                TICKER,
+                SECURITY_ID,
+                TICKER,
+                day,
+                close,
+                close,
+                close,
+                close,
+                close,
+                100_000,
+                0.0,
+                1.0,
+                True,
+                False,
+                "test",
             ],
         )
 

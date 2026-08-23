@@ -58,8 +58,7 @@ _REVIEWED_ACTIONS = (
         known_date=date(2026, 6, 5),
         source_urls=(
             "https://investor.honeywell.com/reverse-stock-split",
-            "https://www.sec.gov/Archives/edgar/data/773840/"
-            "000077384026000072/hon-20260605.htm",
+            "https://www.sec.gov/Archives/edgar/data/773840/000077384026000072/hon-20260605.htm",
         ),
         note=(
             "The provider factor preserves quoted-price continuity and does not "

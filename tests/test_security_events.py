@@ -58,9 +58,7 @@ def test_security_conversion_manifest_imports_reviewed_event(tmp_path):
 
         assert loaded[0]["share_ratio"] == 2.0
         assert count == 1
-        rows = store.security_conversions_between(
-            {"aios:security:old"}, "2024-04-30", "2024-06-30"
-        )
+        rows = store.security_conversions_between({"aios:security:old"}, "2024-04-30", "2024-06-30")
         assert len(rows) == 1
         assert rows[0]["target_security_id"] == "aios:security:new"
         assert store.ticker_for_security_id("aios:security:new", "2024-05-01") == "NEW"
@@ -83,8 +81,6 @@ def test_security_conversion_store_rejects_provenance_remap(tmp_path):
         store.upsert_security_conversions([event])
 
         with pytest.raises(ValueError, match="conflicts with existing provenance"):
-            store.upsert_security_conversions(
-                [{**event, "share_ratio": 1.5}]
-            )
+            store.upsert_security_conversions([{**event, "share_ratio": 1.5}])
     finally:
         store.close()

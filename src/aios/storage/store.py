@@ -2583,6 +2583,7 @@ class Store:
         status: str,
         error: str | None,
         rejection_codes: tuple[str, ...] | list[str] | None = None,
+        parser_replacement_evidence: dict[str, Any] | None = None,
     ) -> tuple[int, int]:
         """Atomically publish one accepted SEC issuer ingest outcome.
 
@@ -2628,7 +2629,7 @@ class Store:
             issuer_id=issuer_id,
             canonical_ticker=canonical_ticker,
         )
-        self._validate_issuer_ingest_source_lineage(
+        expected_parser_version = self._validate_issuer_ingest_source_lineage(
             rows,
             run_id=run_id,
             issuer_id=issuer_id,
@@ -2640,10 +2641,16 @@ class Store:
         )
         self.execute("BEGIN TRANSACTION")
         try:
+            from aios.ingest.edgar import active_companyfacts_parser_version
+
+            if active_companyfacts_parser_version(self, issuer_id) != expected_parser_version:
+                raise ValueError("active Company Facts parser changed before issuer commit")
             inserted, stale = self._refresh_issuer_fundamentals_in_transaction(
                 rows,
                 issuer_id=issuer_id,
                 canonical_ticker=canonical_ticker,
+                expected_parser_version=expected_parser_version,
+                parser_replacement_evidence=parser_replacement_evidence,
             )
             self.upsert_securities(security_rows)
             self.record_ingest(
@@ -2676,7 +2683,7 @@ class Store:
         submissions_row: dict[str, Any],
         rows_rejected: int,
         rejection_codes: str | None,
-    ) -> None:
+    ) -> str:
         """Require accepted issuer rows to cite one exact captured response."""
 
         lineage_fields = (
@@ -2719,7 +2726,10 @@ class Store:
                 "accepted issuer fundamentals require one linked Company Facts response"
             )
         source = evidence[0]
-        from aios.ingest.edgar import canonical_sec_fundamental_row_sha256
+        from aios.ingest.edgar import (
+            active_companyfacts_parser_version,
+            canonical_sec_fundamental_row_sha256,
+        )
         from aios.raw_snapshots import canonical_parsed_rows_sha256
 
         reference = self.issuer_reference(issuer_id)
@@ -2729,6 +2739,7 @@ class Store:
             cik = None
         if cik is None:
             raise ValueError("issuer fundamental lineage requires one reviewed SEC CIK")
+        expected_parser_version = active_companyfacts_parser_version(self, issuer_id)
         security_assignments = self.query(
             """
             SELECT DISTINCT security_id
@@ -2778,12 +2789,7 @@ class Store:
             or source.get("artifact_kind") != "exact_response"
             or not isinstance(source.get("http_status"), int)
             or not 200 <= int(source["http_status"]) <= 299
-            or source.get("parser_version")
-            not in {
-                "sec-companyfacts-v2",
-                "sec-companyfacts-v2-storage-safe-v1",
-                "sec-companyfacts-v2-storage-safe-v2",
-            }
+            or source.get("parser_version") != expected_parser_version
             or not isinstance(source.get("parsed_row_count"), int)
             or int(source["parsed_row_count"]) != len(rows)
             or str(source.get("parsed_rows_sha256") or "").lower() != computed_rowset_hash
@@ -2830,6 +2836,7 @@ class Store:
             reference=reference,
             submissions_rowset_sha256=str(submission["parsed_rows_sha256"]),
         )
+        return expected_parser_version
 
     @staticmethod
     def _validate_issuer_security_metadata(
@@ -2934,6 +2941,8 @@ class Store:
         *,
         issuer_id: str,
         canonical_ticker: str,
+        expected_parser_version: str | None = None,
+        parser_replacement_evidence: dict[str, Any] | None = None,
     ) -> tuple[int, int]:
         if not rows:
             return 0, 0
@@ -2969,30 +2978,101 @@ class Store:
                 raise ValueError(
                     "issuer fundamental relation collides with another reviewed issuer"
                 )
-            stale = int(
-                self.query(
+            stale_rows = self.query(
+                """
+                SELECT existing.ticker, existing.period_end, existing.as_of_date,
+                       existing.metric, snapshot.parser_version
+                FROM fundamentals AS existing
+                LEFT JOIN raw_snapshots AS snapshot
+                  ON snapshot.snapshot_id = existing.source_snapshot_id
+                WHERE existing.issuer_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM _tmp_issuer_fundamental_keys AS incoming
+                      WHERE existing.ticker = incoming.ticker
+                        AND existing.period_end = CAST(incoming.period_end AS DATE)
+                        AND existing.as_of_date = CAST(incoming.as_of_date AS DATE)
+                        AND existing.metric = incoming.metric
+                  )
+                ORDER BY existing.ticker, existing.period_end,
+                         existing.as_of_date, existing.metric
+                """,
+                (issuer_id,),
+            )
+            stale = len(stale_rows)
+            if stale:
+                authorized = self._validated_parser_replacement(
+                    parser_replacement_evidence,
+                    issuer_id=issuer_id,
+                    canonical_ticker=canonical_ticker,
+                    expected_parser_version=expected_parser_version,
+                )
+                if authorized is None:
+                    raise ValueError(
+                        "issuer fundamental relation would shrink; governed "
+                        "replacement confirmation is required"
+                    )
+                predecessor_parser, policy_removed_keys = authorized
+                stale_keys = {
+                    (
+                        str(row["ticker"]).strip().upper(),
+                        _as_date(row["period_end"]),
+                        _as_date(row["as_of_date"]),
+                        str(row["metric"]),
+                    )
+                    for row in stale_rows
+                }
+                if stale_keys - policy_removed_keys or any(
+                    row.get("parser_version") != predecessor_parser for row in stale_rows
+                ):
+                    raise ValueError(
+                        "issuer fundamental relation would shrink; governed "
+                        "replacement confirmation is required"
+                    )
+
+                self.execute(
                     """
-                    SELECT COUNT(*) AS n
+                    INSERT INTO fundamental_versions
+                    (ticker, issuer_id, security_id, ingest_run_id,
+                     source_snapshot_id, source_rowset_sha256,
+                     source_row_sha256, source_fact_locator, period_end,
+                     as_of_date, fiscal_period, statement, metric, value,
+                     quarter_value, unit, source, recorded_at, is_deleted)
+                    SELECT existing.ticker, existing.issuer_id, existing.security_id,
+                           existing.ingest_run_id, existing.source_snapshot_id,
+                           existing.source_rowset_sha256, existing.source_row_sha256,
+                           existing.source_fact_locator, existing.period_end,
+                           existing.as_of_date, existing.fiscal_period,
+                           existing.statement, existing.metric, existing.value,
+                           existing.quarter_value, existing.unit, existing.source,
+                           existing.fetched_at, TRUE
                     FROM fundamentals AS existing
                     WHERE existing.issuer_id = ?
                       AND NOT EXISTS (
                           SELECT 1
                           FROM _tmp_issuer_fundamental_keys AS incoming
                           WHERE existing.ticker = incoming.ticker
-                            AND existing.period_end =
-                                CAST(incoming.period_end AS DATE)
-                            AND existing.as_of_date =
-                                CAST(incoming.as_of_date AS DATE)
+                            AND existing.period_end = CAST(incoming.period_end AS DATE)
+                            AND existing.as_of_date = CAST(incoming.as_of_date AS DATE)
                             AND existing.metric = incoming.metric
                       )
                     """,
                     (issuer_id,),
-                )[0]["n"]
-            )
-            if stale:
-                raise ValueError(
-                    "issuer fundamental relation would shrink; governed "
-                    "replacement confirmation is required"
+                )
+                self.execute(
+                    """
+                    DELETE FROM fundamentals AS existing
+                    WHERE existing.issuer_id = ?
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM _tmp_issuer_fundamental_keys AS incoming
+                          WHERE existing.ticker = incoming.ticker
+                            AND existing.period_end = CAST(incoming.period_end AS DATE)
+                            AND existing.as_of_date = CAST(incoming.as_of_date AS DATE)
+                            AND existing.metric = incoming.metric
+                      )
+                    """,
+                    (issuer_id,),
                 )
             inserted = self.upsert_fundamentals(
                 rows,
@@ -3001,6 +3081,94 @@ class Store:
             return inserted, stale
         finally:
             self._con.unregister("_tmp_issuer_fundamental_keys")
+
+    def _validated_parser_replacement(
+        self,
+        evidence: dict[str, Any] | None,
+        *,
+        issuer_id: str,
+        canonical_ticker: str,
+        expected_parser_version: str | None,
+    ) -> tuple[str, set[tuple[str, date, date, str]]] | None:
+        """Validate a receipt-bound repair of rows reintroduced by a predecessor parser."""
+
+        if evidence is None:
+            return None
+        expected_fields = {
+            "activation_id",
+            "source_parser_version",
+            "target_parser_version",
+            "policy_removed_storage_keys",
+        }
+        if not isinstance(evidence, dict) or set(evidence) != expected_fields:
+            raise ValueError("invalid Company Facts parser replacement evidence")
+        activation_id = str(evidence["activation_id"]).strip()
+        source_parser = str(evidence["source_parser_version"]).strip()
+        target_parser = str(evidence["target_parser_version"]).strip()
+        if not activation_id or not source_parser or target_parser != expected_parser_version:
+            raise ValueError("Company Facts parser replacement does not match active lineage")
+        receipt_rows = self.query(
+            """
+            SELECT issuer_ids_json, source_parser_version, target_parser_version
+            FROM companyfacts_v3_activations
+            WHERE activation_id = ? AND status = 'accepted'
+            """,
+            (activation_id,),
+        )
+        if len(receipt_rows) != 1:
+            raise ValueError("Company Facts parser replacement receipt is not accepted")
+        receipt = receipt_rows[0]
+        try:
+            receipt_issuers = json.loads(str(receipt["issuer_ids_json"]))
+        except json.JSONDecodeError as exc:
+            raise ValueError("Company Facts parser replacement receipt is invalid") from exc
+        if (
+            receipt.get("source_parser_version") != source_parser
+            or receipt.get("target_parser_version") != target_parser
+            or not isinstance(receipt_issuers, list)
+            or issuer_id not in receipt_issuers
+        ):
+            raise ValueError("Company Facts parser replacement receipt does not authorize issuer")
+
+        raw_keys = evidence["policy_removed_storage_keys"]
+        if not isinstance(raw_keys, list):
+            raise ValueError("Company Facts parser replacement keys must be a list")
+        normalized_rows: list[dict[str, str]] = []
+        normalized_keys: set[tuple[str, date, date, str]] = set()
+        for row in raw_keys:
+            if not isinstance(row, dict) or set(row) != {
+                "ticker",
+                "period_end",
+                "as_of_date",
+                "metric",
+            }:
+                raise ValueError("Company Facts parser replacement key is invalid")
+            ticker = str(row["ticker"]).strip().upper()
+            period_end = _as_date(row["period_end"])
+            as_of_date = _as_date(row["as_of_date"])
+            metric = str(row["metric"]).strip()
+            if ticker != canonical_ticker or not metric:
+                raise ValueError("Company Facts parser replacement key is not canonical")
+            normalized_rows.append(
+                {
+                    "ticker": ticker,
+                    "period_end": period_end.isoformat(),
+                    "as_of_date": as_of_date.isoformat(),
+                    "metric": metric,
+                }
+            )
+            normalized_keys.add((ticker, period_end, as_of_date, metric))
+        if len(normalized_keys) != len(raw_keys) or normalized_rows != sorted(
+            normalized_rows,
+            key=lambda row: (
+                row["ticker"],
+                row["period_end"],
+                row["as_of_date"],
+                row["metric"],
+            ),
+        ):
+            raise ValueError("Company Facts parser replacement keys are not canonical")
+        return source_parser, normalized_keys
 
     def upsert_macro(self, rows: list[dict]) -> int:
         """Upsert release-aware macro vintages.
@@ -4783,6 +4951,244 @@ class Store:
                                      )
                                )
                            )
+                           -- The community mirror can also lag more than one
+                           -- already-accepted activation. A chain-aware
+                           -- reconciliation records every hop in
+                           -- accepted_activation_component_lag.chain; accept
+                           -- it as an alternative to the single-activation
+                           -- match above only when the whole chain is itself
+                           -- receipt-bound and hash-linked end to end.
+                           AND NOT EXISTS (
+                               WITH chain_raw AS (
+                                   SELECT
+                                       CAST(key AS BIGINT) AS ordinality,
+                                       json_extract_string(value, '$.activation_id')
+                                           AS activation_id,
+                                       json_extract_string(value, '$.effective_date')
+                                           AS json_effective_date,
+                                       json_extract_string(value, '$.holdings_as_of')
+                                           AS json_holdings_as_of
+                                   FROM json_each(
+                                       mismatch_detail_json,
+                                       '$.accepted_activation_component_lag.chain'
+                                   )
+                               ),
+                               chain_hops AS (
+                                   SELECT
+                                       chain_raw.*,
+                                       hop_activation.before_member_set_sha256,
+                                       hop_activation.after_member_set_sha256,
+                                       hop_activation.status AS activation_status,
+                                       hop_activation.universe_id
+                                           AS activation_universe_id,
+                                       hop_activation.policy_version
+                                           AS activation_policy_version,
+                                       hop_activation.effective_date
+                                           AS activation_effective_date,
+                                       hop_activation.activation_payload_json,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$.ticker')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.change_rows'
+                                           )
+                                           WHERE json_extract_string(
+                                               value, '$.action'
+                                           ) = 'addition'
+                                       ) AS hop_additions,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$.ticker')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.change_rows'
+                                           )
+                                           WHERE json_extract_string(
+                                               value, '$.action'
+                                           ) = 'deletion'
+                                       ) AS hop_deletions,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.post_event_reconciliation.review.tickers'
+                                           )
+                                       ) AS hop_holdings
+                                   FROM chain_raw
+                                   JOIN universe_constituent_change_activations
+                                       AS hop_activation
+                                     ON hop_activation.activation_id =
+                                         chain_raw.activation_id
+                               ),
+                               receipt_before_tickers AS (
+                                   SELECT member.ticker
+                                   FROM universe_membership AS member
+                                   WHERE member.universe_id = attestation.universe_id
+                                     AND member.effective_start <=
+                                         attestation.requested_coverage_through
+                                     AND (
+                                         member.effective_end IS NULL
+                                         OR member.effective_end >
+                                             attestation.requested_coverage_through
+                                     )
+                                     AND member.ticker NOT IN (
+                                         SELECT json_extract_string(value, '$')
+                                         FROM json_each(
+                                             mismatch_detail_json,
+                                             '$.missing_from_component_snapshot'
+                                         )
+                                     )
+                                   UNION ALL
+                                   SELECT json_extract_string(value, '$')
+                                   FROM json_each(
+                                       mismatch_detail_json,
+                                       '$.unexpected_in_component_snapshot'
+                                   )
+                               )
+                               SELECT 1
+                               WHERE (SELECT COUNT(*) FROM chain_raw) > 0
+                                 AND (SELECT COUNT(*) FROM chain_hops)
+                                     = (SELECT COUNT(*) FROM chain_raw)
+                                 AND NOT EXISTS (
+                                     SELECT 1 FROM chain_hops
+                                     WHERE activation_status <> 'accepted'
+                                        OR activation_universe_id <>
+                                            attestation.universe_id
+                                        OR activation_policy_version NOT LIKE
+                                            'governed-sp500-constituent-activation.%'
+                                        OR json_effective_date <>
+                                            CAST(activation_effective_date AS VARCHAR)
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.source_url'
+                                        ) <> 'https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv'
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.review.fund'
+                                        ) <> 'IVV'
+                                        OR json_holdings_as_of <> json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.review.as_of'
+                                        )
+                                        OR CAST(json_holdings_as_of AS DATE)
+                                            < activation_effective_date
+                                        OR CAST(json_holdings_as_of AS DATE)
+                                            > attestation.requested_coverage_through
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.receipt.before_member_set_sha256'
+                                        ) <> before_member_set_sha256
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.receipt.after_member_set_sha256'
+                                        ) <> after_member_set_sha256
+                                        OR len(list_filter(
+                                            hop_additions,
+                                            x -> NOT list_contains(hop_holdings, x)
+                                        )) > 0
+                                        OR len(list_filter(
+                                            hop_deletions,
+                                            x -> list_contains(hop_holdings, x)
+                                        )) > 0
+                                 )
+                                 AND NOT EXISTS (
+                                     SELECT 1 FROM chain_hops AS cur
+                                     JOIN chain_hops AS prev
+                                       ON cur.ordinality = prev.ordinality + 1
+                                     WHERE cur.before_member_set_sha256 <>
+                                         prev.after_member_set_sha256
+                                 )
+                                 AND (
+                                     SELECT before_member_set_sha256
+                                     FROM chain_hops WHERE ordinality = 0
+                                 ) = (
+                                     SELECT sha256(CAST(to_json(list_sort(
+                                         list(receipt_before_tickers.ticker)
+                                     )) AS VARCHAR))
+                                     FROM receipt_before_tickers
+                                 )
+                                 AND (
+                                     SELECT after_member_set_sha256
+                                     FROM chain_hops
+                                     ORDER BY ordinality DESC LIMIT 1
+                                 ) = (
+                                     SELECT sha256(CAST(to_json(list_sort(
+                                         list(member.ticker)
+                                     )) AS VARCHAR))
+                                     FROM universe_membership AS member
+                                     WHERE member.universe_id = attestation.universe_id
+                                       AND member.effective_start <=
+                                           attestation.requested_coverage_through
+                                       AND (
+                                           member.effective_end IS NULL
+                                           OR member.effective_end >
+                                               attestation.requested_coverage_through
+                                       )
+                                 )
+                                 AND attestation.component_set_sha256 = (
+                                     SELECT sha256(string_agg(
+                                         receipt_before_tickers.ticker,
+                                         chr(10) ORDER BY receipt_before_tickers.ticker
+                                     ))
+                                     FROM receipt_before_tickers
+                                 )
+                                 AND (
+                                     SELECT activation_id FROM chain_hops
+                                     ORDER BY ordinality DESC LIMIT 1
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.activation_id'
+                                 )
+                                 AND (
+                                     SELECT MIN(json_effective_date) FROM chain_hops
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.effective_date'
+                                 )
+                                 AND (
+                                     SELECT MAX(json_holdings_as_of) FROM chain_hops
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.holdings_as_of'
+                                 )
+                                 AND CAST(json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.lag_days'
+                                 ) AS INTEGER) = requested_coverage_through -
+                                     CAST(
+                                         (SELECT MIN(json_effective_date)
+                                          FROM chain_hops) AS DATE
+                                     )
+                                 AND (
+                                     SELECT list_sort(list(json_extract_string(
+                                         value, '$'
+                                     )))
+                                     FROM json_each(
+                                         mismatch_detail_json,
+                                         '$.missing_from_component_snapshot'
+                                     )
+                                 ) = json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.additions'
+                                 )::VARCHAR[]
+                                 AND (
+                                     SELECT list_sort(list(json_extract_string(
+                                         value, '$'
+                                     )))
+                                     FROM json_each(
+                                         mismatch_detail_json,
+                                         '$.unexpected_in_component_snapshot'
+                                     )
+                                 ) = json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.deletions'
+                                 )::VARCHAR[]
+                           )
                            OR membership_rows_extended <> reviewed_member_count
                            OR security_rows_extended <> reviewed_member_count
                            OR owner_rows_extended <> reviewed_member_count
@@ -5451,6 +5857,99 @@ class Store:
             self.execute("ROLLBACK")
             raise
         return int(count)
+
+    def quarantine_fundamental_rows(
+        self,
+        keys: list[tuple[str, date | str, date | str, str]],
+        *,
+        reason: str,
+    ) -> int:
+        """Move exact, operator-identified bad rows into provenance quarantine.
+
+        Each key is (ticker, period_end, as_of_date, metric) -- the table's
+        own primary key -- so this only ever removes a row an operator has
+        already identified by exact match after review (for example, a
+        share_count_jump case dispositioned deferred because the issuer's own
+        SEC filing carries an internally implausible value). It never applies
+        a threshold or heuristic itself; source evidence is preserved in
+        fundamentals_quarantine and fundamental_versions, nothing is
+        destroyed, and a caller-supplied reason is required.
+        """
+        if not keys:
+            return 0
+        if not reason.strip():
+            raise ValueError("fundamentals quarantine requires a reason")
+        normalized = [
+            (str(ticker).upper(), _as_date(period_end), _as_date(as_of_date), str(metric))
+            for ticker, period_end, as_of_date, metric in keys
+        ]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("fundamentals quarantine keys must be unique")
+        self.execute("BEGIN TRANSACTION")
+        try:
+            moved = 0
+            for ticker, period_end, as_of_date, metric in normalized:
+                existing = self.query(
+                    """
+                    SELECT COUNT(*) AS n FROM fundamentals
+                    WHERE ticker = ? AND period_end = ? AND as_of_date = ? AND metric = ?
+                    """,
+                    (ticker, period_end, as_of_date, metric),
+                )[0]["n"]
+                if not existing:
+                    raise ValueError(
+                        f"fundamentals quarantine key not found: {ticker} {period_end} "
+                        f"{as_of_date} {metric}"
+                    )
+                self.execute(
+                    """
+                    INSERT INTO fundamentals_quarantine
+                    (ticker, issuer_id, security_id, ingest_run_id,
+                     source_snapshot_id, source_rowset_sha256, source_row_sha256,
+                     source_fact_locator, period_end, as_of_date, fiscal_period,
+                     statement, metric, value, quarter_value, unit, source, fetched_at,
+                     quarantine_reason, quarantined_at)
+                    SELECT ticker, issuer_id, security_id, ingest_run_id,
+                           source_snapshot_id, source_rowset_sha256, source_row_sha256,
+                           source_fact_locator, period_end, as_of_date, fiscal_period,
+                           statement, metric, value, quarter_value, unit, source, fetched_at,
+                           ?, now()
+                    FROM fundamentals
+                    WHERE ticker = ? AND period_end = ? AND as_of_date = ? AND metric = ?
+                    """,
+                    (reason, ticker, period_end, as_of_date, metric),
+                )
+                self.execute(
+                    """
+                    INSERT INTO fundamental_versions
+                    (ticker, issuer_id, security_id, ingest_run_id,
+                     source_snapshot_id, source_rowset_sha256,
+                     source_row_sha256, source_fact_locator, period_end,
+                     as_of_date, fiscal_period, statement, metric, value,
+                     quarter_value, unit, source, recorded_at, is_deleted)
+                    SELECT ticker, issuer_id, security_id, ingest_run_id,
+                           source_snapshot_id, source_rowset_sha256,
+                           source_row_sha256, source_fact_locator, period_end,
+                           as_of_date, fiscal_period, statement, metric, value,
+                           quarter_value, unit, source, now(), TRUE
+                    FROM fundamentals
+                    WHERE ticker = ? AND period_end = ? AND as_of_date = ? AND metric = ?
+                    """,
+                    (ticker, period_end, as_of_date, metric),
+                )
+                self.execute(
+                    """
+                    DELETE FROM fundamentals
+                    WHERE ticker = ? AND period_end = ? AND as_of_date = ? AND metric = ?
+                    """,
+                    (ticker, period_end, as_of_date, metric),
+                )
+                moved += 1
+            self.execute("COMMIT")
+        except Exception:
+            self.execute("ROLLBACK")
+            raise
+        return moved
 
     def purge_legacy_macro(self, series_ids: list[str] | None = None) -> int:
         """Remove only quarantined macro copies after replacement coverage.

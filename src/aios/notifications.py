@@ -156,9 +156,7 @@ def smtp_email_config(
     }
     missing = [name for name, value in values.items() if not str(value).strip()]
     if missing:
-        raise ValueError(
-            "email configuration is incomplete; set " + ", ".join(sorted(missing))
-        )
+        raise ValueError("email configuration is incomplete; set " + ", ".join(sorted(missing)))
     try:
         port = int(configured_settings.smtp_port)
     except (TypeError, ValueError) as exc:
@@ -270,9 +268,7 @@ class SmtpEmailChannel:
             ) from exc
         except smtplib.SMTPResponseException as exc:
             failure_state = (
-                "retryable_failure"
-                if 400 <= int(exc.smtp_code) < 500
-                else "permanent_failure"
+                "retryable_failure" if 400 <= int(exc.smtp_code) < 500 else "permanent_failure"
             )
             raise NotificationChannelError(
                 f"smtp_response_{int(exc.smtp_code)}",
@@ -296,36 +292,24 @@ class SmtpEmailChannel:
         except (smtplib.SMTPServerDisconnected, TimeoutError) as exc:
             if stage != "accepted":
                 raise NotificationChannelError(
-                    "smtp_delivery_uncertain"
-                    if stage == "send"
-                    else "smtp_connection_failed",
-                    failure_state=(
-                        "ambiguous" if stage == "send" else "retryable_failure"
-                    ),
+                    "smtp_delivery_uncertain" if stage == "send" else "smtp_connection_failed",
+                    failure_state=("ambiguous" if stage == "send" else "retryable_failure"),
                     provider_response={
                         "delivery_phase": stage,
                         "provider_state": (
-                            "outcome_unknown"
-                            if stage == "send"
-                            else "temporarily_unavailable"
+                            "outcome_unknown" if stage == "send" else "temporarily_unavailable"
                         ),
                     },
                 ) from exc
         except (ConnectionError, OSError, smtplib.SMTPException) as exc:
             if stage != "accepted":
                 raise NotificationChannelError(
-                    "smtp_delivery_uncertain"
-                    if stage == "send"
-                    else "smtp_transport_failed",
-                    failure_state=(
-                        "ambiguous" if stage == "send" else "retryable_failure"
-                    ),
+                    "smtp_delivery_uncertain" if stage == "send" else "smtp_transport_failed",
+                    failure_state=("ambiguous" if stage == "send" else "retryable_failure"),
                     provider_response={
                         "delivery_phase": stage,
                         "provider_state": (
-                            "outcome_unknown"
-                            if stage == "send"
-                            else "temporarily_unavailable"
+                            "outcome_unknown" if stage == "send" else "temporarily_unavailable"
                         ),
                     },
                 ) from exc
@@ -373,12 +357,8 @@ def dispatch_email_notifications(
             channel,
             limit=1,
             notification_id=notification_id,
-            config_fingerprint=(
-                config.fingerprint if require_enabled_route else None
-            ),
-            test_config_fingerprint=(
-                config.fingerprint if not require_enabled_route else None
-            ),
+            config_fingerprint=(config.fingerprint if require_enabled_route else None),
+            test_config_fingerprint=(config.fingerprint if not require_enabled_route else None),
             now=now,
         )
         total = DispatchSummary(

@@ -105,9 +105,7 @@ def test_v2_migration_is_atomic_preserves_history_and_creates_no_backlog(tmp_pat
         "pending": 0,
     }
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == (
-            ALERT_SCHEMA_VERSION
-        )
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == (ALERT_SCHEMA_VERSION)
 
 
 def test_unknown_future_operations_schema_fails_closed(tmp_path) -> None:
@@ -177,9 +175,7 @@ def test_incident_event_and_outbox_roll_back_together(monkeypatch, tmp_path) -> 
     with sqlite3.connect(store.path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM incident_events").fetchone()[0] == 0
-        assert connection.execute(
-            "SELECT COUNT(*) FROM notification_outbox"
-        ).fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM notification_outbox").fetchone()[0] == 0
 
 
 def test_local_only_incident_policy_persists_through_resolution(tmp_path) -> None:
@@ -205,11 +201,7 @@ def test_incident_summary_is_exact_beyond_bounded_display_list(tmp_path) -> None
         store.emit(
             _alert(
                 dedup_key=f"bulk:{index}",
-                severity=(
-                    AlertSeverity.CRITICAL
-                    if index < 3
-                    else AlertSeverity.WARNING
-                ),
+                severity=(AlertSeverity.CRITICAL if index < 3 else AlertSeverity.WARNING),
                 notify=False,
             ),
             now=BASE_TIME,
@@ -307,10 +299,13 @@ def test_retry_backoff_is_bounded_and_dead_letters_after_five_attempts(tmp_path)
         if attempt_number < NOTIFICATION_MAX_ATTEMPTS:
             assert result.state == "pending"
             retry_at = datetime.fromisoformat(result.available_at.replace("Z", "+00:00"))
-            assert store.claim_notifications(
-                "test",
-                now=retry_at - timedelta(seconds=1),
-            ) == []
+            assert (
+                store.claim_notifications(
+                    "test",
+                    now=retry_at - timedelta(seconds=1),
+                )
+                == []
+            )
             current = retry_at
         else:
             assert result.state == "dead_letter"
@@ -366,9 +361,7 @@ def test_permanent_failure_is_not_retried_and_ambiguous_is_auditable(tmp_path) -
 
     assert summary.failed == 1
     assert store.get_notification(ambiguous.notification_id).state == "dead_letter"
-    assert store.notification_deliveries(ambiguous.notification_id)[0].state == (
-        "ambiguous"
-    )
+    assert store.notification_deliveries(ambiguous.notification_id)[0].state == ("ambiguous")
 
 
 def test_unclassified_channel_exception_is_terminal_and_secret_free(tmp_path) -> None:

@@ -136,12 +136,13 @@ def test_liquidation_extension_adds_prices_without_restoring_membership(tmp_path
                 "effective_end": date(2024, 4, 4),
             }
         ]
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM prices WHERE security_id = 'aios:security:old'"
-        )[0]["n"] == 3
-        failures = [
-            row for row in store.data_quality_report() if row["status"] == "fail"
-        ]
+        assert (
+            store.query("SELECT COUNT(*) AS n FROM prices WHERE security_id = 'aios:security:old'")[
+                0
+            ]["n"]
+            == 3
+        )
+        failures = [row for row in store.data_quality_report() if row["status"] == "fail"]
         assert not any("ticker_extension" in row["check"] for row in failures)
         assert not any("tagged_prices" in row["check"] for row in failures)
     finally:
@@ -157,19 +158,23 @@ def test_liquidation_extension_is_idempotent_and_detects_price_tampering(tmp_pat
         ingest_liquidation_extension_csv(manifest, store=store, fetcher=_fetched_rows)
         ingest_liquidation_extension_csv(manifest, store=store, fetcher=_fetched_rows)
 
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM security_ticker_extensions"
-        )[0]["n"] == 1
-        assert store.query(
-            """
+        assert store.query("SELECT COUNT(*) AS n FROM security_ticker_extensions")[0]["n"] == 1
+        assert (
+            store.query(
+                """
             SELECT COUNT(*) AS n
             FROM provider_symbol_history
             WHERE security_id = 'aios:security:old'
             """
-        )[0]["n"] == 2
-        assert store.query(
-            "SELECT COUNT(*) AS n FROM prices WHERE security_id = 'aios:security:old'"
-        )[0]["n"] == 3
+            )[0]["n"]
+            == 2
+        )
+        assert (
+            store.query("SELECT COUNT(*) AS n FROM prices WHERE security_id = 'aios:security:old'")[
+                0
+            ]["n"]
+            == 3
+        )
 
         store.execute(
             """
@@ -200,8 +205,6 @@ def test_liquidation_extension_rejects_missing_market_session(tmp_path):
                 fetcher=lambda *_args: _fetched_rows()[:-1],
             )
 
-        assert store.query("SELECT COUNT(*) AS n FROM security_ticker_extensions")[0][
-            "n"
-        ] == 0
+        assert store.query("SELECT COUNT(*) AS n FROM security_ticker_extensions")[0]["n"] == 0
     finally:
         store.close()

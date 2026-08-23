@@ -65,16 +65,12 @@ def load_issuer_cik_csv(path: str | Path) -> tuple[list[dict], list[dict]]:
     for row_number, row in rows:
         issuer_id = _internal_id(row["issuer_id"], "issuer_id", row_number)
         canonical_name = _required(row["canonical_name"], "canonical_name", row_number)
-        canonical_ticker = _ticker(
-            row["canonical_ticker"], "canonical_ticker", row_number
-        )
+        canonical_ticker = _ticker(row["canonical_ticker"], "canonical_ticker", row_number)
         source = _https_source(row["source"], row_number)
         values = (canonical_name, canonical_ticker, source)
         previous = issuer_values.get(issuer_id)
         if previous is not None and previous != values:
-            raise ValueError(
-                f"issuer CIK row {row_number}: conflicting canonical issuer metadata"
-            )
+            raise ValueError(f"issuer CIK row {row_number}: conflicting canonical issuer metadata")
         if previous is None:
             issuer_values[issuer_id] = values
             issuers.append(
@@ -151,21 +147,13 @@ def load_provider_symbol_csv(path: str | Path) -> list[dict]:
     for row_number, row in rows:
         provider = _required(row["provider"], "provider", row_number).lower()
         if provider not in ALLOWED_PROVIDERS:
-            raise ValueError(
-                f"provider symbol row {row_number}: unsupported provider {provider!r}"
-            )
+            raise ValueError(f"provider symbol row {row_number}: unsupported provider {provider!r}")
         security_id = _internal_id(row["security_id"], "security_id", row_number)
-        provider_symbol = _ticker(
-            row["provider_symbol"], "provider_symbol", row_number
-        )
-        start, end = _interval(
-            row["data_start"], row["data_end"], "data", row_number
-        )
+        provider_symbol = _ticker(row["provider_symbol"], "provider_symbol", row_number)
+        start, end = _interval(row["data_start"], row["data_end"], "data", row_number)
         status = _required(row["mapping_status"], "mapping_status", row_number)
         if status not in ALLOWED_MAPPING_STATUSES:
-            raise ValueError(
-                f"provider symbol row {row_number}: unsupported status {status!r}"
-            )
+            raise ValueError(f"provider symbol row {row_number}: unsupported status {status!r}")
         key = (provider, security_id, start)
         if key in seen:
             raise ValueError(f"provider symbol row {row_number}: duplicate interval")
@@ -260,10 +248,7 @@ def _read_csv(
         for row_number, raw in enumerate(reader, start=2):
             if None in raw:
                 raise ValueError(f"{label} CSV row {row_number} has extra fields")
-            row = {
-                str(key).strip().lower(): str(value or "").strip()
-                for key, value in raw.items()
-            }
+            row = {str(key).strip().lower(): str(value or "").strip() for key, value in raw.items()}
             if not any(row.values()):
                 continue
             output.append((row_number, row))

@@ -128,8 +128,17 @@ htmlcov/
 skills-lock.json
 agent.md
 
-# Generated local briefs. Durable architecture, provenance, and release
-# documents remain tracked because they are part of the governed system.
+# Local scratch notes and review handoffs. Canonical architecture, decision,
+# provenance, operator, and release documents remain tracked because they are
+# part of the governed system.
+*.local.md
+*.draft.md
+*_DRAFT.md
+*_REVIEW.md
+/notes/
+/scratch/
+
+# Generated local product/design briefs.
 DESIGN.md
 PRODUCT.md
 

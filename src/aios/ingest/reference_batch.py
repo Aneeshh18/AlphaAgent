@@ -452,8 +452,7 @@ def write_reference_window_batches(
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
     chunks = [
-        normalized[offset : offset + batch_size]
-        for offset in range(0, len(normalized), batch_size)
+        normalized[offset : offset + batch_size] for offset in range(0, len(normalized), batch_size)
     ]
     paths = [
         directory / f"{batch_prefix}_{start_number + index:02d}_windows.csv"

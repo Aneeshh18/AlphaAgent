@@ -67,10 +67,7 @@ def test_backup_checkpoint_does_not_run_application_schema_migrations(tmp_path) 
     checkpoint_database_for_backup(database)
 
     with duckdb.connect(str(database), read_only=True) as connection:
-        tables = {
-            row[0]
-            for row in connection.execute("SHOW TABLES").fetchall()
-        }
+        tables = {row[0] for row in connection.execute("SHOW TABLES").fetchall()}
         value = connection.execute("SELECT value FROM preserved_state").fetchone()
     assert tables == {"preserved_state"}
     assert value == (7,)
@@ -619,8 +616,8 @@ def test_backup_rejects_rehashed_producer_proof_with_impossible_observation_time
         payload = json.loads(str(row[1]))
         proof = payload["_aios_incident_recovery_proof_v1"]
         proof["observed_at"] = (
-            opened_at + timedelta(minutes=3)
-        ).isoformat(timespec="seconds").replace("+00:00", "Z")
+            (opened_at + timedelta(minutes=3)).isoformat(timespec="seconds").replace("+00:00", "Z")
+        )
         proof.pop("proof_sha256")
         canonical = json.dumps(
             proof,
@@ -695,9 +692,7 @@ def test_restore_is_confirmed_exact_and_keeps_pre_restore_safety_backup(tmp_path
         application_version="test",
     )
     source_database = (source.path / "database" / "aios.duckdb").read_bytes()
-    source_account = (source.path / "paper" / "account.json").read_text(
-        encoding="utf-8"
-    )
+    source_account = (source.path / "paper" / "account.json").read_text(encoding="utf-8")
 
     current = Store(database)
     current.execute("CREATE TABLE restore_test_marker (value INTEGER)")
@@ -730,9 +725,7 @@ def test_restore_is_confirmed_exact_and_keeps_pre_restore_safety_backup(tmp_path
     assert account.read_text(encoding="utf-8") == source_account
     assert not extra.exists()
     assert verify_local_backup(restored.safety_backup).path == restored.safety_backup
-    assert (
-        restored.safety_backup / "database" / "aios.duckdb"
-    ).read_bytes() == current_database
+    assert (restored.safety_backup / "database" / "aios.duckdb").read_bytes() == current_database
 
 
 def test_restore_rejects_hash_consistent_corrupt_duckdb_before_live_swap(
@@ -1335,3 +1328,71 @@ def test_restore_drill_uses_disposable_project_and_replays_raw_evidence(tmp_path
     assert result.hard_failures == 0
     assert database.read_bytes() == live_hash
     assert not list(tmp_path.glob("aios-restore-drill-*"))
+
+
+def test_restore_drill_tolerates_a_paper_sidecar_file_without_document_kind(
+    tmp_path,
+) -> None:
+    # An explanatory sidecar living next to a real proposal under data/paper/
+    # has no document_kind by construction; every backup-based governed
+    # workflow that drills a restore used to refuse outright with
+    # "unsupported kind" the moment such a file existed anywhere under
+    # data/paper/, blocking prepare-universe-change and any other
+    # prepare/activate flow that proves recoverability first.
+    project = tmp_path / "project"
+    database = project / "data" / "aios.duckdb"
+    account = project / "data" / "paper" / "account.json"
+    store = Store(database)
+    initialize_paper_account(account, store)
+    store.close()
+    sidecar_name = "us-qvml-2026-08-10.json.factor_model_override.json"
+    sidecar = project / "data" / "paper" / "abandoned_qvml_trial" / sidecar_name
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text(
+        json.dumps({"actual_factor_model": "qvml", "reason": "frozen literal in paper.py"}),
+        encoding="utf-8",
+    )
+    source = create_local_backup(
+        project,
+        database,
+        output=project / "backups" / "source-with-sidecar",
+        application_version="test",
+    )
+    live_hash = database.read_bytes()
+
+    result = drill_local_backup(
+        source.path,
+        application_version="test",
+        scratch_parent=tmp_path,
+    )
+
+    assert result.hard_failures == 0
+    assert database.read_bytes() == live_hash
+
+
+def test_restore_still_rejects_a_paper_document_with_an_unrecognized_kind(
+    tmp_path,
+) -> None:
+    # Tolerating a sidecar with no document_kind must not tolerate a file
+    # that claims to be a governed document under an unrecognized kind.
+    project = tmp_path / "project"
+    database = project / "data" / "aios.duckdb"
+    account = project / "data" / "paper" / "account.json"
+    store = Store(database)
+    initialize_paper_account(account, store)
+    store.close()
+    bogus = project / "data" / "paper" / "bogus.json"
+    bogus.write_text(json.dumps({"document_kind": "not-a-real-kind"}), encoding="utf-8")
+    source = create_local_backup(
+        project,
+        database,
+        output=project / "backups" / "source-with-bogus-kind",
+        application_version="test",
+    )
+
+    with pytest.raises(ValueError, match="unsupported kind"):
+        drill_local_backup(
+            source.path,
+            application_version="test",
+            scratch_parent=tmp_path,
+        )

@@ -67,38 +67,18 @@ def test_contradiction_is_flagged_when_a_model_wins_and_loses() -> None:
 
 
 def test_consistent_results_are_not_flagged() -> None:
-    assert (
-        _detect_contradictions(
-            [_row("exp-a", "qv", True), _row("exp-b", "qv", True)]
-        )
-        == []
-    )
-    assert (
-        _detect_contradictions(
-            [_row("exp-a", "qv", False), _row("exp-b", "qv", False)]
-        )
-        == []
-    )
+    assert _detect_contradictions([_row("exp-a", "qv", True), _row("exp-b", "qv", True)]) == []
+    assert _detect_contradictions([_row("exp-a", "qv", False), _row("exp-b", "qv", False)]) == []
 
 
 def test_different_models_do_not_contradict_each_other() -> None:
     """One model winning while another loses is a comparison, not a contradiction."""
-    assert (
-        _detect_contradictions(
-            [_row("exp-a", "qv", True), _row("exp-b", "qvml", False)]
-        )
-        == []
-    )
+    assert _detect_contradictions([_row("exp-a", "qv", True), _row("exp-b", "qvml", False)]) == []
 
 
 def test_rows_without_benchmarks_are_excluded_from_the_check() -> None:
     """An unknown outcome must not be silently counted as a loss."""
-    assert (
-        _detect_contradictions(
-            [_row("exp-a", "qv", None), _row("exp-b", "qv", True)]
-        )
-        == []
-    )
+    assert _detect_contradictions([_row("exp-a", "qv", None), _row("exp-b", "qv", True)]) == []
 
 
 def test_every_contradicting_model_is_reported() -> None:

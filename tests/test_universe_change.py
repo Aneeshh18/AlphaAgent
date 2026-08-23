@@ -288,9 +288,7 @@ def _producer_fetcher(payload_by_url: dict[str, bytes], *, now: datetime):
             artifact_kind=context.artifact_kind,
             requested_at=now,
             received_at=now,
-            request_fingerprint=canonical_request_fingerprint(
-                {"method": "GET", "url": url}
-            ),
+            request_fingerprint=canonical_request_fingerprint({"method": "GET", "url": url}),
             adapter_name=context.adapter_name,
             adapter_version=context.adapter_version,
             parser_version=context.parser_version,
@@ -377,9 +375,7 @@ def _create_plan_case(
         if database_timezone is not None:
             store.execute(f"SET TimeZone = '{database_timezone}'")
         _seed_state(store, boundary=boundary, prior=prior)
-        store.upsert_prices(
-            [{"ticker": "SPY", "date": target, "close": 500.0, "source": "test"}]
-        )
+        store.upsert_prices([{"ticker": "SPY", "date": target, "close": 500.0, "source": "test"}])
         payload_by_url = {
             OFFICIAL_ARCHIVE_URL: _press_archive_html(
                 release_url,
@@ -387,9 +383,7 @@ def _create_plan_case(
                 future_release_url=future_release_url,
             ),
             release_url: _change_detail_html(effective_date=effective_date),
-            COMPONENT_SNAPSHOT_URL: (
-                component_payload or _post_event_components()
-            ),
+            COMPONENT_SNAPSHOT_URL: (component_payload or _post_event_components()),
         }
         if future_release_url is not None:
             payload_by_url[future_release_url] = _future_change_detail_html()
@@ -410,9 +404,7 @@ def _create_plan_case(
             ),
         )
         detail_urls = (
-            [future_release_url, release_url]
-            if future_release_url is not None
-            else [release_url]
+            [future_release_url, release_url] if future_release_url is not None else [release_url]
         )
         details = tuple(
             _evidence_expectation(
@@ -464,9 +456,7 @@ def test_universe_change_plan_is_deterministic_read_only_and_non_executable(
         read_only.close()
 
     assert first == second
-    assert first.plan_sha256 == hashlib.sha256(
-        first._canonical_payload_json.encode()
-    ).hexdigest()
+    assert first.plan_sha256 == hashlib.sha256(first._canonical_payload_json.encode()).hexdigest()
     assert first.event_id.startswith("uce-") and len(first.event_id) == 68
     assert first.activation_available is False
     assert first.requested_coverage_through == "2026-07-23"
@@ -477,15 +467,9 @@ def test_universe_change_plan_is_deterministic_read_only_and_non_executable(
     assert first.payload["paper_state"]["assurance"] == (
         "byte_identity_only_not_semantically_validated"
     )
-    assert "source_attestation_blocked_review_required" in first.payload[
-        "activation_blockers"
-    ]
-    assert "backup_restore_drill_not_bound_to_plan" in first.payload[
-        "activation_blockers"
-    ]
-    assert "legacy_timestamp_clock_provenance_not_persisted" in first.payload[
-        "activation_blockers"
-    ]
+    assert "source_attestation_blocked_review_required" in first.payload["activation_blockers"]
+    assert "backup_restore_drill_not_bound_to_plan" in first.payload["activation_blockers"]
+    assert "legacy_timestamp_clock_provenance_not_persisted" in first.payload["activation_blockers"]
     assert first.payload["incoming_component_evidence"] == [
         {"ticker": "FERG", "component_cik": "0000000003"}
     ]
@@ -499,6 +483,45 @@ def test_universe_change_plan_is_deterministic_read_only_and_non_executable(
         "activation_available": False,
     }
     assert _tree_sha256(tmp_path) == before
+
+
+def _stale_components(*, unrelated_ticker: str) -> bytes:
+    return (
+        b"Symbol,Security,GICS Sector,GICS Sub-Industry,Headquarters Location,"
+        b"Date added,CIK,Founded\n"
+        b"AAA,Alpha,,,,2020-01-01,1,2000\n"
+        + f"{unrelated_ticker},Unrelated,,,,2020-01-01,9,2000\n".encode()
+    )
+
+
+def test_universe_change_plan_rejects_a_stale_component_snapshot_even_when_receipt_explained(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    # The certified before state is {AAA, BBB}; the low-trust community file
+    # is stuck on {AAA, ZZZZ} because it never picked up an earlier,
+    # already-accepted ZZZZ-to-BBB swap (a real incident: the community
+    # snapshot never updated for the already-activated FERG/EA swap for
+    # weeks). Unlike the daily review path (which tolerates a receipt-bound
+    # reconciliation for reporting), the activation path deliberately refuses
+    # every attestation whose mismatch_detail carries any
+    # accepted_activation_component_lag at all — see the explicit guard in
+    # `_validate_attestation_projection`: "universe-change activation cannot
+    # consume an already reconciled component-lag attestation." A stale
+    # component source must always force fresh evidence before activation,
+    # never be reasoned around, no matter how well-explained the staleness is.
+    monkeypatch.setattr("aios.universe_rollforward.MINIMUM_MEMBERS", 2)
+    monkeypatch.setattr("aios.universe_rollforward.MAXIMUM_MEMBERS", 3)
+    database, arguments = _create_plan_case(
+        tmp_path, component_payload=_stale_components(unrelated_ticker="ZZZZ")
+    )
+
+    read_only = Store(database, read_only=True)
+    try:
+        with pytest.raises(ValueError, match="matches neither before nor planned set"):
+            build_universe_change_plan(store=read_only, **arguments)
+    finally:
+        read_only.close()
 
 
 def test_universe_change_plan_rejects_writable_store_and_forged_request(
@@ -537,8 +560,7 @@ def test_universe_change_plan_rejects_writable_store_and_forged_request(
     ("mutation", "message"),
     (
         (
-            "UPDATE universe_coverage_attestations "
-            "SET status = 'accepted_no_change'",
+            "UPDATE universe_coverage_attestations SET status = 'accepted_no_change'",
             "not blocked",
         ),
         (
@@ -609,12 +631,8 @@ def test_universe_change_plan_accepts_timezone_neutral_producer_timeline(
         read_only.close()
 
     assert plan.requested_coverage_through == "2026-07-23"
-    assert plan.payload["source_attestation"]["checked_at"].startswith(
-        "2026-07-23T21:00:00"
-    )
-    assert plan.payload["source_attestation"]["completed_new_york_date"] == (
-        "2026-07-23"
-    )
+    assert plan.payload["source_attestation"]["checked_at"].startswith("2026-07-23T21:00:00")
+    assert plan.payload["source_attestation"]["completed_new_york_date"] == ("2026-07-23")
 
 
 def test_universe_attestation_quality_does_not_compare_cross_zone_dates(
@@ -626,13 +644,9 @@ def test_universe_attestation_quality_does_not_compare_cross_zone_dates(
     database, _arguments = _create_plan_case(tmp_path, database_timezone="UTC")
     store = Store(database)
     try:
-        store.execute(
-            "UPDATE universe_coverage_attestations SET component_count = 500"
-        )
+        store.execute("UPDATE universe_coverage_attestations SET component_count = 500")
         attestation = store.universe_coverage_attestations(1)[0]
-        assert attestation["checked_at"].date() == attestation[
-            "completed_new_york_date"
-        ]
+        assert attestation["checked_at"].date() == attestation["completed_new_york_date"]
         quality = {row["check"]: row for row in store.data_quality_report()}
     finally:
         store.close()
@@ -738,9 +752,7 @@ def test_universe_change_plan_marks_pre_event_components_as_unverified(
 
     assert plan.payload["component_set_classification"] == "matches_before"
     assert plan.payload["incoming_component_evidence"] == []
-    assert "post_event_component_reconciliation_not_observed" in plan.payload[
-        "activation_blockers"
-    ]
+    assert "post_event_component_reconciliation_not_observed" in plan.payload["activation_blockers"]
 
 
 def test_universe_change_plan_replays_all_producer_candidate_details(
@@ -767,14 +779,10 @@ def test_universe_change_plan_replays_all_producer_candidate_details(
         "candidate_release_detail_001",
     ]
     selected = next(
-        row
-        for row in details
-        if row["source_url"] == arguments["official_release_url"]
+        row for row in details if row["source_url"] == arguments["official_release_url"]
     )
     assert selected["role"] == "candidate_release_detail_001"
-    future = plan.payload["source_attestation"]["mismatch_detail"][
-        "future_effective_releases"
-    ]
+    future = plan.payload["source_attestation"]["mismatch_detail"]["future_effective_releases"]
     assert future[0]["changes"][0]["effective_date"] == "2026-07-24"
 
 
@@ -900,12 +908,9 @@ def test_universe_change_plan_rejects_implausible_future_lineage(
     writable = Store(database)
     try:
         writable.execute(
-            "UPDATE universe_coverage_attestations "
-            "SET created_at = TIMESTAMP '2099-01-01 00:00:00'"
+            "UPDATE universe_coverage_attestations SET created_at = TIMESTAMP '2099-01-01 00:00:00'"
         )
-        writable.execute(
-            "UPDATE ingest_log SET finished_at = TIMESTAMP '2099-01-01 00:00:01'"
-        )
+        writable.execute("UPDATE ingest_log SET finished_at = TIMESTAMP '2099-01-01 00:00:01'")
     finally:
         writable.close()
     read_only = Store(database, read_only=True)
@@ -929,9 +934,7 @@ def test_universe_change_plan_tolerates_legacy_reader_timezone_change(
         plan = build_universe_change_plan(store=read_only, **arguments)
     finally:
         read_only.close()
-    assert "legacy_timestamp_clock_provenance_not_persisted" in plan.payload[
-        "activation_blockers"
-    ]
+    assert "legacy_timestamp_clock_provenance_not_persisted" in plan.payload["activation_blockers"]
 
 
 def test_universe_change_plan_bounds_all_paper_entries(

@@ -115,9 +115,7 @@ def test_companyfacts_v3_remains_dormant_until_next_policy_activation() -> None:
     assert edgar.COMPANYFACTS_STORAGE_SAFE_V1_PARSER_VERSION == (
         "sec-companyfacts-v2-storage-safe-v1"
     )
-    assert edgar.COMPANYFACTS_PARSER_VERSION == (
-        "sec-companyfacts-v2-storage-safe-v2"
-    )
+    assert edgar.COMPANYFACTS_PARSER_VERSION == ("sec-companyfacts-v2-storage-safe-v2")
     assert edgar.COMPANYFACTS_NEXT_PARSER_VERSION == "sec-companyfacts-v3"
     assert edgar.parse_sec_companyfacts_response(payload) == []
     assert len(edgar.parse_sec_companyfacts_response_v3(payload)) == 1
@@ -252,9 +250,7 @@ def test_issuer_extraction_fails_closed_when_submissions_evidence_is_missing(
     monkeypatch.setattr(
         edgar,
         "fetch_submissions",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            RuntimeError("Submissions unavailable")
-        ),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("Submissions unavailable")),
     )
 
     with pytest.raises(RuntimeError, match="Submissions unavailable"):

@@ -466,9 +466,7 @@ def test_reviewed_stock_conversion_preserves_book_and_tax_lot(tmp_path):
                 {
                     **membership,
                     "security_id": (
-                        source_security_id
-                        if membership["ticker"] == "OLD"
-                        else target_security_id
+                        source_security_id if membership["ticker"] == "OLD" else target_security_id
                     ),
                     "identity_status": "bounded_ticker",
                 }
@@ -560,9 +558,7 @@ def test_paper_mark_through_applies_reviewed_stock_conversion(tmp_path):
                 {
                     **membership,
                     "security_id": (
-                        source_security_id
-                        if membership["ticker"] == "OLD"
-                        else target_security_id
+                        source_security_id if membership["ticker"] == "OLD" else target_security_id
                     ),
                     "identity_status": "bounded_ticker",
                 }

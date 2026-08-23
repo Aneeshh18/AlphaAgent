@@ -69,6 +69,36 @@ def _install_issuer_reference(store: Store) -> None:
     )
 
 
+def _record_v3_activation(store: Store) -> None:
+    activation_id = "test-v3-activation"
+    store.execute(
+        """
+        INSERT INTO companyfacts_v3_activations
+        (activation_id, activation_plan_sha256, review_plan_sha256,
+         activation_run_id, schema_version, as_of, issuer_ids_json,
+         source_parser_version, target_parser_version,
+         activation_payload_json, backup_manifest_sha256, actor,
+         policy_version, counts_json, generation_id,
+         version_sequence_boundary, activated_at, status)
+        VALUES (?, ?, ?, ?, 1, CAST(? AS DATE), ?, ?, ?, '{}', ?, 'test',
+                'test-policy', '{}', ?, 1, ?, 'accepted')
+        """,
+        (
+            activation_id,
+            hashlib.sha256(activation_id.encode()).hexdigest(),
+            hashlib.sha256(b"test-v3-review").hexdigest(),
+            "test-v3-run",
+            "2026-01-01",
+            json.dumps([ISSUER_ID]),
+            edgar.COMPANYFACTS_PARSER_VERSION,
+            edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            hashlib.sha256(b"test-v3-backup").hexdigest(),
+            "test-v3-generation",
+            datetime(2026, 1, 2, tzinfo=UTC),
+        ),
+    )
+
+
 def _issuer_fundamental(
     value: float,
     *,
@@ -146,6 +176,7 @@ def _record_lineaged_issuer_row(
     value: float = 100.0,
     rows_rejected: int = 0,
     rejection_codes: str | None = None,
+    parser_version: str = edgar.COMPANYFACTS_PARSER_VERSION,
 ) -> dict:
     return _record_lineaged_issuer_rows(
         store,
@@ -154,6 +185,7 @@ def _record_lineaged_issuer_row(
         rows=[_issuer_fundamental(value)],
         rows_rejected=rows_rejected,
         rejection_codes=rejection_codes,
+        parser_version=parser_version,
     )[0]
 
 
@@ -183,19 +215,14 @@ def _record_lineaged_issuer_rows(
     rows: list[dict],
     rows_rejected: int = 0,
     rejection_codes: str | None = None,
+    parser_version: str = edgar.COMPANYFACTS_PARSER_VERSION,
 ) -> list[dict]:
     observed_at = datetime(2026, 7, 30, 10, 0, tzinfo=UTC)
     provider_rows = [_provider_fundamental_row(row) for row in rows]
     rowset_sha256 = canonical_parsed_rows_sha256(provider_rows)
-    companyfacts_payload_sha256 = hashlib.sha256(
-        f"companyfacts:{snapshot_id}".encode()
-    ).hexdigest()
-    submissions_payload_sha256 = hashlib.sha256(
-        f"submissions:{snapshot_id}".encode()
-    ).hexdigest()
-    submissions_rowset_sha256 = canonical_parsed_rows_sha256(
-        [_issuer_submissions_row()]
-    )
+    companyfacts_payload_sha256 = hashlib.sha256(f"companyfacts:{snapshot_id}".encode()).hexdigest()
+    submissions_payload_sha256 = hashlib.sha256(f"submissions:{snapshot_id}".encode()).hexdigest()
+    submissions_rowset_sha256 = canonical_parsed_rows_sha256([_issuer_submissions_row()])
     store.record_raw_snapshot(
         payload={
             "payload_sha256": companyfacts_payload_sha256,
@@ -217,7 +244,7 @@ def _record_lineaged_issuer_rows(
             "payload_sha256": companyfacts_payload_sha256,
             "adapter_name": "edgar",
             "adapter_version": "v1",
-            "parser_version": "sec-companyfacts-v2",
+            "parser_version": parser_version,
             "parsed_row_count": len(rows),
             "parsed_rows_sha256": rowset_sha256,
             "parsed_rows_rejected": rows_rejected,
@@ -264,9 +291,7 @@ def _record_lineaged_issuer_rows(
                 "ingest_run_id": run_id,
                 "source_snapshot_id": snapshot_id,
                 "source_rowset_sha256": rowset_sha256,
-                "source_row_sha256": edgar.canonical_sec_fundamental_row_sha256(
-                    provider_row
-                ),
+                "source_row_sha256": edgar.canonical_sec_fundamental_row_sha256(provider_row),
             }
         )
     return lineaged
@@ -417,9 +442,7 @@ def test_record_ingest_persists_canonical_structured_rejection_codes(tmp_path) -
 
         evidence = store.ingest_evidence(run_id)
         assert evidence is not None
-        assert evidence["rejection_codes"] == (
-            '["future_period","unsupported_context"]'
-        )
+        assert evidence["rejection_codes"] == ('["future_period","unsupported_context"]')
         assert store.ingest_history(1)[0]["rejection_codes"] == (
             '["future_period","unsupported_context"]'
         )
@@ -707,9 +730,9 @@ def test_issuer_commit_cannot_mutate_unrelated_security_metadata(
                 status="success",
                 error=None,
             )
-        assert store.query(
-            "SELECT cik, name FROM securities WHERE ticker = 'VICTIM'"
-        ) == [{"cik": 777, "name": "Original Victim"}]
+        assert store.query("SELECT cik, name FROM securities WHERE ticker = 'VICTIM'") == [
+            {"cik": 777, "name": "Original Victim"}
+        ]
         assert store.query("SELECT COUNT(*) AS n FROM fundamentals") == [{"n": 0}]
         assert store.query("SELECT COUNT(*) AS n FROM ingest_log") == [{"n": 0}]
     finally:
@@ -727,9 +750,7 @@ def test_issuer_commit_binds_security_metadata_to_submissions_rowset(
             run_id="submissions-metadata-binding",
             snapshot_id="submissions-metadata-binding-snapshot",
         )
-        arguments = _issuer_commit_arguments(
-            run_id="submissions-metadata-binding"
-        )
+        arguments = _issuer_commit_arguments(run_id="submissions-metadata-binding")
         arguments["submissions_row"] = {
             **arguments["submissions_row"],
             "name": "Forged Name",
@@ -802,6 +823,89 @@ def test_issuer_commit_binds_source_and_rejections_to_parser_evidence(
         store.close()
 
 
+def test_issuer_commit_requires_the_receipt_activated_parser(tmp_path) -> None:
+    store = Store(tmp_path / "active-parser-binding.duckdb")
+    try:
+        _install_issuer_reference(store)
+        _record_v3_activation(store)
+        row = _record_lineaged_issuer_row(
+            store,
+            run_id="stale-parser",
+            snapshot_id="stale-parser-snapshot",
+            parser_version=edgar.COMPANYFACTS_PARSER_VERSION,
+        )
+
+        with pytest.raises(ValueError, match="exact Company Facts response"):
+            store.commit_issuer_fundamental_ingest(
+                [row],
+                **_issuer_commit_arguments(run_id="stale-parser"),
+                rows_rejected=0,
+                status="success",
+                error=None,
+            )
+        assert store.query("SELECT COUNT(*) AS n FROM fundamentals") == [{"n": 0}]
+        assert store.query("SELECT COUNT(*) AS n FROM ingest_log") == [{"n": 0}]
+
+        active_row = _record_lineaged_issuer_row(
+            store,
+            run_id="active-parser",
+            snapshot_id="active-parser-snapshot",
+            parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+        )
+        assert store.commit_issuer_fundamental_ingest(
+            [active_row],
+            **_issuer_commit_arguments(run_id="active-parser"),
+            rows_rejected=0,
+            status="success",
+            error=None,
+        ) == (1, 0)
+        assert store.query("SELECT COUNT(*) AS n FROM fundamentals") == [{"n": 1}]
+        assert store.query("SELECT COUNT(*) AS n FROM ingest_log") == [{"n": 1}]
+    finally:
+        store.close()
+
+
+def test_issuer_commit_rechecks_the_active_parser_inside_transaction(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    store = Store(tmp_path / "active-parser-commit-cas.duckdb")
+    try:
+        _install_issuer_reference(store)
+        _record_v3_activation(store)
+        active_row = _record_lineaged_issuer_row(
+            store,
+            run_id="active-parser-race",
+            snapshot_id="active-parser-race-snapshot",
+            parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+        )
+        observed_versions = iter(
+            [
+                edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+                edgar.COMPANYFACTS_REVENUE_POLICY_PARSER_VERSION,
+            ]
+        )
+        monkeypatch.setattr(
+            edgar,
+            "active_companyfacts_parser_version",
+            lambda *_args, **_kwargs: next(observed_versions),
+        )
+
+        with pytest.raises(ValueError, match="changed before issuer commit"):
+            store.commit_issuer_fundamental_ingest(
+                [active_row],
+                **_issuer_commit_arguments(run_id="active-parser-race"),
+                rows_rejected=0,
+                status="success",
+                error=None,
+            )
+
+        assert store.query("SELECT COUNT(*) AS n FROM fundamentals") == [{"n": 0}]
+        assert store.query("SELECT COUNT(*) AS n FROM ingest_log") == [{"n": 0}]
+    finally:
+        store.close()
+
+
 def test_issuer_commit_refuses_an_unconfirmed_relation_shrink(tmp_path) -> None:
     store = Store(tmp_path / "exact-issuer-relation.duckdb")
     try:
@@ -861,9 +965,109 @@ def test_issuer_commit_refuses_an_unconfirmed_relation_shrink(tmp_path) -> None:
                 "metric": "revenue",
                 "value": 100.0,
                 "ingest_run_id": "full-relation",
-            }
+            },
         ]
         assert store.query("SELECT COUNT(*) AS n FROM ingest_log") == [{"n": 1}]
+    finally:
+        store.close()
+
+
+def test_issuer_commit_repairs_only_receipt_bound_predecessor_policy_rows(tmp_path) -> None:
+    store = Store(tmp_path / "receipt-bound-parser-repair.duckdb")
+    try:
+        _install_issuer_reference(store)
+        predecessor_rows = _record_lineaged_issuer_rows(
+            store,
+            run_id="predecessor-relation",
+            snapshot_id="predecessor-relation-snapshot",
+            rows=[
+                _issuer_fundamental(100.0),
+                {
+                    **_issuer_fundamental(20.0),
+                    "metric": "net_income",
+                },
+            ],
+        )
+        assert store.commit_issuer_fundamental_ingest(
+            predecessor_rows,
+            **_issuer_commit_arguments(run_id="predecessor-relation"),
+            rows_rejected=0,
+            status="success",
+            error=None,
+        ) == (2, 0)
+        _record_v3_activation(store)
+
+        active_rows = _record_lineaged_issuer_rows(
+            store,
+            run_id="active-parser-repair",
+            snapshot_id="active-parser-repair-snapshot",
+            rows=[_issuer_fundamental(101.0)],
+            rows_rejected=1,
+            rejection_codes='["storage_conflict"]',
+            parser_version=edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+        )
+        replacement_evidence = {
+            "activation_id": "test-v3-activation",
+            "source_parser_version": edgar.COMPANYFACTS_PARSER_VERSION,
+            "target_parser_version": edgar.COMPANYFACTS_NEXT_PARSER_VERSION,
+            "policy_removed_storage_keys": [
+                {
+                    "ticker": "NEW",
+                    "period_end": "2025-12-31",
+                    "as_of_date": "2026-02-01",
+                    "metric": "net_income",
+                }
+            ],
+        }
+
+        with pytest.raises(ValueError, match="replacement confirmation is required"):
+            store.commit_issuer_fundamental_ingest(
+                active_rows,
+                **_issuer_commit_arguments(run_id="active-parser-repair"),
+                rows_rejected=1,
+                status="warning",
+                error="withheld one ambiguous storage key",
+                rejection_codes=["storage_conflict"],
+                parser_replacement_evidence={
+                    **replacement_evidence,
+                    "policy_removed_storage_keys": [],
+                },
+            )
+
+        assert store.commit_issuer_fundamental_ingest(
+            active_rows,
+            **_issuer_commit_arguments(run_id="active-parser-repair"),
+            rows_rejected=1,
+            status="warning",
+            error="withheld one ambiguous storage key",
+            rejection_codes=["storage_conflict"],
+            parser_replacement_evidence=replacement_evidence,
+        ) == (1, 1)
+        assert store.query(
+            """
+            SELECT metric, value, ingest_run_id
+            FROM fundamentals
+            WHERE issuer_id = ?
+            ORDER BY metric
+            """,
+            (ISSUER_ID,),
+        ) == [
+            {
+                "metric": "revenue",
+                "value": 101.0,
+                "ingest_run_id": "active-parser-repair",
+            }
+        ]
+        assert store.query(
+            """
+            SELECT metric, is_deleted
+            FROM fundamental_versions
+            WHERE issuer_id = ? AND metric = 'net_income'
+            ORDER BY version_sequence DESC
+            LIMIT 1
+            """,
+            (ISSUER_ID,),
+        ) == [{"metric": "net_income", "is_deleted": True}]
     finally:
         store.close()
 
@@ -884,9 +1088,7 @@ def test_unlineaged_fundamental_cannot_overwrite_explicit_row_provenance(
     }
     try:
         with pytest.raises(ValueError, match="provenance requires"):
-            store.upsert_fundamentals(
-                [{**row, "ingest_run_id": "run-1"}]
-            )
+            store.upsert_fundamentals([{**row, "ingest_run_id": "run-1"}])
 
         provenanced = {
             **row,
@@ -896,9 +1098,7 @@ def test_unlineaged_fundamental_cannot_overwrite_explicit_row_provenance(
             "source_row_sha256": "b" * 64,
         }
         assert store.upsert_fundamentals([provenanced]) == 1
-        assert store.query(
-            "SELECT ingest_run_id FROM fundamentals"
-        )[0]["ingest_run_id"] == "run-1"
+        assert store.query("SELECT ingest_run_id FROM fundamentals")[0]["ingest_run_id"] == "run-1"
 
         with pytest.raises(
             ValueError,
@@ -931,9 +1131,10 @@ def test_unlineaged_fundamental_cannot_overwrite_explicit_row_provenance(
             "source_row_sha256": "d" * 64,
         }
         assert store.upsert_fundamentals([reviewed_update]) == 1
-        assert store.query(
-            "SELECT value, ingest_run_id FROM fundamentals"
-        )[0] == {"value": 101.0, "ingest_run_id": "run-2"}
+        assert store.query("SELECT value, ingest_run_id FROM fundamentals")[0] == {
+            "value": 101.0,
+            "ingest_run_id": "run-2",
+        }
     finally:
         store.close()
 
@@ -996,9 +1197,7 @@ def test_ingest_evidence_joins_snapshot_and_payload_metadata(tmp_path) -> None:
         assert snapshot["adapter_version"] == "v1"
         assert snapshot["parser_version"] == "companyfacts-v1"
         assert snapshot["payload_sha256"] == "a" * 64
-        assert snapshot["relative_path"] == (
-            "data/raw/sec/companyfacts/payload.json.gz"
-        )
+        assert snapshot["relative_path"] == ("data/raw/sec/companyfacts/payload.json.gz")
         assert snapshot["original_bytes"] == 120
         assert snapshot["stored_bytes"] == 80
         assert snapshot["compression"] == "gzip"
@@ -1013,9 +1212,7 @@ def test_writable_store_migrates_both_legacy_subject_columns_together(tmp_path) 
     store = Store(path, allow_schema_upgrade=True)
     try:
         columns = {row["column_name"] for row in store.query("DESCRIBE ingest_log")}
-        snapshot_columns = {
-            row["column_name"] for row in store.query("DESCRIBE raw_snapshots")
-        }
+        snapshot_columns = {row["column_name"] for row in store.query("DESCRIBE raw_snapshots")}
         assert {"subject_type", "subject_id"} <= columns
         assert "rejection_codes" in columns
         assert {
@@ -1154,6 +1351,7 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
                 }
             ]
         )
+
         def fake_extract(*_args, **kwargs):
             observed_at = datetime(2026, 7, 30, 10, 0, tzinfo=UTC)
             row = _issuer_fundamental(100.0)
@@ -1171,15 +1369,11 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
             }
             rowset_sha256 = canonical_parsed_rows_sha256([provider_row])
             submissions_row = _issuer_submissions_row()
-            submissions_rowset_sha256 = canonical_parsed_rows_sha256(
-                [submissions_row]
-            )
+            submissions_rowset_sha256 = canonical_parsed_rows_sha256([submissions_row])
             kwargs["snapshot_store"].record_raw_snapshot(
                 payload={
                     "payload_sha256": "e" * 64,
-                    "relative_path": (
-                        f"data/raw/sec/companyfacts/{failure_point}.json.gz"
-                    ),
+                    "relative_path": (f"data/raw/sec/companyfacts/{failure_point}.json.gz"),
                     "original_bytes": 120,
                     "stored_bytes": 80,
                     "compression": "gzip",
@@ -1197,7 +1391,7 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
                     "payload_sha256": "e" * 64,
                     "adapter_name": "edgar",
                     "adapter_version": "v1",
-                    "parser_version": "sec-companyfacts-v2",
+                    "parser_version": edgar.COMPANYFACTS_PARSER_VERSION,
                     "parsed_row_count": 1,
                     "parsed_rows_sha256": rowset_sha256,
                     "parsed_rows_rejected": 0,
@@ -1209,9 +1403,7 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
             kwargs["snapshot_store"].record_raw_snapshot(
                 payload={
                     "payload_sha256": "d" * 64,
-                    "relative_path": (
-                        f"data/raw/sec/submissions/{failure_point}.json.gz"
-                    ),
+                    "relative_path": (f"data/raw/sec/submissions/{failure_point}.json.gz"),
                     "original_bytes": 60,
                     "stored_bytes": 40,
                     "compression": "gzip",
@@ -1243,9 +1435,7 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
                     "ingest_run_id": kwargs["ingest_run_id"],
                     "source_snapshot_id": f"snapshot-{failure_point}",
                     "source_rowset_sha256": rowset_sha256,
-                    "source_row_sha256": edgar.canonical_sec_fundamental_row_sha256(
-                        provider_row
-                    ),
+                    "source_row_sha256": edgar.canonical_sec_fundamental_row_sha256(provider_row),
                 }
             )
             return [row], {
@@ -1258,6 +1448,7 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
 
         monkeypatch.setattr(edgar, "extract_fundamentals", fake_extract)
         if failure_point == "security_metadata":
+
             def fail_security_metadata(_rows):
                 raise RuntimeError("security metadata write failed")
 
@@ -1289,9 +1480,9 @@ def test_issuer_ingest_rolls_back_every_accepted_write_before_failed_outcome(
             ORDER BY ticker
             """
         ) == [{"ticker": "STALE", "value": 50.0}]
-        assert store.query(
-            "SELECT name FROM securities WHERE ticker = 'NEW'"
-        ) == [{"name": "Old Metadata"}]
+        assert store.query("SELECT name FROM securities WHERE ticker = 'NEW'") == [
+            {"name": "Old Metadata"}
+        ]
         outcomes = store.ingest_history(10)
         assert len(outcomes) == 1
         assert outcomes[0]["status"] == "failed"
@@ -1381,9 +1572,9 @@ def test_lineaged_fundamental_preserves_canonical_source_fact_locator(
         row["source_fact_locator"] = locator
 
         assert store.upsert_fundamentals([row]) == 1
-        assert store.query(
-            "SELECT source_fact_locator FROM fundamentals"
-        ) == [{"source_fact_locator": locator}]
+        assert store.query("SELECT source_fact_locator FROM fundamentals") == [
+            {"source_fact_locator": locator}
+        ]
     finally:
         store.close()
 

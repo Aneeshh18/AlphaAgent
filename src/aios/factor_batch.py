@@ -34,9 +34,7 @@ class DecisionScopedFactorStore:
         fundamental_evidence_generation_id: str | None = None,
     ) -> None:
         self._store = store
-        self._fundamental_evidence_generation_id = (
-            fundamental_evidence_generation_id
-        )
+        self._fundamental_evidence_generation_id = fundamental_evidence_generation_id
         self._tickers = tuple(sorted({ticker.upper() for ticker in tickers}))
         self._ticker_set = set(self._tickers)
         self._fundamentals: dict[tuple[str, tuple[str, ...]], dict[str, list[dict]]] = {}
@@ -101,9 +99,7 @@ class DecisionScopedFactorStore:
     ) -> list[dict]:
         """Match Store.pit_factor_fundamentals using one universe read per date."""
         normalized_ticker = ticker.upper()
-        normalized_metrics = tuple(
-            sorted({metric.strip() for metric in metrics if metric.strip()})
-        )
+        normalized_metrics = tuple(sorted({metric.strip() for metric in metrics if metric.strip()}))
         if normalized_ticker not in self._ticker_set:
             return self._pit_fundamentals(ticker, as_of, metrics)
 

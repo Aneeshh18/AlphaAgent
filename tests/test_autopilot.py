@@ -36,9 +36,7 @@ def test_every_registered_proposal_executed_is_resolved() -> None:
 
 def test_one_unexecuted_proposal_among_several_still_blocks() -> None:
     assert (
-        has_unresolved_registered_proposal(
-            _trial("p-1", "p-2", "p-3"), _account("p-1", "p-3")
-        )
+        has_unresolved_registered_proposal(_trial("p-1", "p-2", "p-3"), _account("p-1", "p-3"))
         is True
     )
 

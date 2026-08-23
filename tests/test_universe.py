@@ -61,12 +61,8 @@ def test_membership_separates_decision_knowledge_from_execution_effective_date(t
             ]
         )
 
-        before = store.universe_membership_known_on(
-            "demo", "2024-06-14", "2024-07-01"
-        )
-        after = store.universe_membership_known_on(
-            "demo", "2024-06-15", "2024-07-01"
-        )
+        before = store.universe_membership_known_on("demo", "2024-06-14", "2024-07-01")
+        after = store.universe_membership_known_on("demo", "2024-06-15", "2024-07-01")
 
         assert [row["ticker"] for row in before] == ["A"]
         assert [row["ticker"] for row in after] == ["B"]
@@ -81,13 +77,9 @@ def test_membership_rejects_overlap_and_future_knowledge(tmp_path):
             [_membership("A", "2024-01-01", "2024-07-01", "2023-12-15")]
         )
         with pytest.raises(ValueError, match="overlapping"):
-            store.upsert_universe_membership(
-                [_membership("A", "2024-06-01", None, "2024-05-01")]
-            )
+            store.upsert_universe_membership([_membership("A", "2024-06-01", None, "2024-05-01")])
         with pytest.raises(ValueError, match="known_date"):
-            store.upsert_universe_membership(
-                [_membership("B", "2024-01-01", None, "2024-01-02")]
-            )
+            store.upsert_universe_membership([_membership("B", "2024-01-01", None, "2024-01-02")])
     finally:
         store.close()
 
@@ -102,8 +94,7 @@ def test_membership_csv_requires_known_date(tmp_path):
 def test_membership_csv_applies_defaults(tmp_path):
     path = tmp_path / "members.csv"
     path.write_text(
-        "ticker,effective_start,effective_end,known_date\n"
-        "a,2024-01-01,,2023-12-15\n",
+        "ticker,effective_start,effective_end,known_date\na,2024-01-01,,2023-12-15\n",
         encoding="utf-8",
     )
     rows = load_membership_csv(path, universe_id="demo", source="test-csv")
@@ -123,8 +114,7 @@ def test_membership_csv_applies_defaults(tmp_path):
 def test_membership_csv_rejects_trailing_extra_field(tmp_path):
     path = tmp_path / "members.csv"
     path.write_text(
-        "ticker,effective_start,effective_end,known_date\n"
-        "A,2024-01-01,,2023-12-15,\n",
+        "ticker,effective_start,effective_end,known_date\nA,2024-01-01,,2023-12-15,\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="extra fields"):
@@ -209,9 +199,7 @@ def test_reference_reconciliation_keeps_small_date_conflict_visible():
 
     assert result.is_complete is True
     assert result.is_clean is False
-    assert result.date_conflicts == (
-        ("VFC", date(2024, 4, 1), date(2024, 4, 3), "deletion"),
-    )
+    assert result.date_conflicts == (("VFC", date(2024, 4, 1), date(2024, 4, 3), "deletion"),)
 
 
 def test_event_builder_handles_deletion_reentry_and_certified_end():

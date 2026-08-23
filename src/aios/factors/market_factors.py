@@ -137,9 +137,7 @@ def compute_market_factors_raw(
     # into one apparent daily return. Require the exact exchange-session path
     # from the first observation through the decision date.
     row_dates = [
-        row["date"]
-        if isinstance(row["date"], date)
-        else date.fromisoformat(str(row["date"]))
+        row["date"] if isinstance(row["date"], date) else date.fromisoformat(str(row["date"]))
         for row in rows
     ]
     expected_dates = us_equity_sessions(row_dates[0], decision_date + timedelta(days=1))

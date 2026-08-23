@@ -134,7 +134,8 @@ def capture_raw_snapshot(
     elif (
         normalized_provider == "sec-edgar"
         and normalized_dataset == "companyfacts"
-        and normalized_parser_version in {
+        and normalized_parser_version
+        in {
             "sec-companyfacts-v2",
             "sec-companyfacts-v2-storage-safe-v1",
             "sec-companyfacts-v2-storage-safe-v2",
@@ -376,9 +377,7 @@ def read_verified_raw_snapshot(
     adapter_name = str(expected_adapter_name).strip()
     adapter_version = str(expected_adapter_version).strip()
     if not normalized_snapshot_id or not run_id or not role or not parser_version:
-        raise ValueError(
-            "verified raw snapshot requires run, role, snapshot, and parser version"
-        )
+        raise ValueError("verified raw snapshot requires run, role, snapshot, and parser version")
     if not _SHA256.fullmatch(request_fingerprint):
         raise ValueError("expected request fingerprint must be a lowercase SHA-256")
     if not adapter_name or not adapter_version:
@@ -441,24 +440,19 @@ def read_verified_raw_snapshot(
     for field, value in expected.items():
         if snapshot[field] != value:
             raise ValueError(
-                f"raw snapshot {field} mismatch: expected {value!r}, "
-                f"found {snapshot[field]!r}"
+                f"raw snapshot {field} mismatch: expected {value!r}, found {snapshot[field]!r}"
             )
     if snapshot["timestamps_monotonic"] is not True or (
-        require_timestamps_not_future
-        and snapshot["timestamps_not_future"] is not True
+        require_timestamps_not_future and snapshot["timestamps_not_future"] is not True
     ):
         raise ValueError(f"snapshot timestamps are invalid: {normalized_snapshot_id}")
     if artifact_kind == "exact_response" and not (
-        isinstance(snapshot["http_status"], int)
-        and 200 <= int(snapshot["http_status"]) <= 299
+        isinstance(snapshot["http_status"], int) and 200 <= int(snapshot["http_status"]) <= 299
     ):
         raise ValueError("exact-response snapshot requires a successful HTTP status")
     if not _SHA256.fullmatch(str(snapshot["request_fingerprint"])):
         raise ValueError("raw snapshot request fingerprint is invalid")
-    if not str(snapshot["adapter_name"]).strip() or not str(
-        snapshot["adapter_version"]
-    ).strip():
+    if not str(snapshot["adapter_name"]).strip() or not str(snapshot["adapter_version"]).strip():
         raise ValueError("raw snapshot adapter metadata is invalid")
 
     root = (project_root or settings.project_root).resolve()
@@ -470,8 +464,7 @@ def read_verified_raw_snapshot(
     metadata = {
         key: value
         for key, value in snapshot.items()
-        if key
-        not in {"timestamps_monotonic", "timestamps_not_future", "role_link_count"}
+        if key not in {"timestamps_monotonic", "timestamps_not_future", "role_link_count"}
     }
     metadata_json = json.dumps(
         metadata,
@@ -813,8 +806,7 @@ def _require_snapshot_replay_evidence(
         )
         if any(value is not None for value in parsed_evidence):
             raise ValueError(
-                "snapshot parsed evidence has no reviewed replay parser: "
-                f"{snapshot['snapshot_id']}"
+                f"snapshot parsed evidence has no reviewed replay parser: {snapshot['snapshot_id']}"
             )
         if snapshot["artifact_kind"] == "normalized_provider_export":
             raise ValueError(
@@ -847,9 +839,8 @@ def _require_snapshot_replay_evidence(
             raise ValueError(
                 f"snapshot has inconsistent rejection evidence: {snapshot['snapshot_id']}"
             )
-        if (
-            int(expected_rejected) != actual_rejected
-            or expected_codes != canonical_rejection_codes(actual_codes)
+        if int(expected_rejected) != actual_rejected or expected_codes != canonical_rejection_codes(
+            actual_codes
         ):
             raise ValueError(
                 f"snapshot replay rejection evidence mismatch: {snapshot['snapshot_id']}"
@@ -866,8 +857,7 @@ def _require_snapshot_replay_evidence(
             )
         ):
             raise ValueError(
-                "snapshot has unsupported parser rejection evidence: "
-                f"{snapshot['snapshot_id']}"
+                f"snapshot has unsupported parser rejection evidence: {snapshot['snapshot_id']}"
             )
     return parsed_rows
 

@@ -219,9 +219,7 @@ def run_autopilot_cycle(
     trial_document = read_forward_trial(trial)
     status = assess_forward_trial(root, trial, account)
     if not status.ready:
-        result.creation_detail = (
-            "forward trial is not unchanged: " + "; ".join(status.issues)
-        )
+        result.creation_detail = "forward trial is not unchanged: " + "; ".join(status.issues)
         return result
 
     account_document = read_paper_document(account, expected_kind=ACCOUNT_DOCUMENT_KIND)
@@ -260,9 +258,7 @@ def run_autopilot_cycle(
     try:
         register_forward_proposal(root, trial, account, proposal.path)
     except (ValueError, RuntimeError) as exc:
-        result.creation_detail = (
-            f"created {proposal.path.name} but registration refused: {exc}"
-        )
+        result.creation_detail = f"created {proposal.path.name} but registration refused: {exc}"
         return result
 
     result.created_proposal_path = proposal.path

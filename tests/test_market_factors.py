@@ -22,9 +22,7 @@ def _price_rows(
     actions_complete: bool = True,
 ) -> list[dict]:
     factors = list(gross_returns)
-    dates = us_equity_sessions(date(2023, 1, 1), date(2025, 1, 1))[
-        -(len(factors) + 1) :
-    ]
+    dates = us_equity_sessions(date(2023, 1, 1), date(2025, 1, 1))[-(len(factors) + 1) :]
     close = 100.0
     rows = [
         {

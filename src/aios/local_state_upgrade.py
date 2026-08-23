@@ -230,9 +230,7 @@ def _upgrade_local_state_under_lease(
             recorded_at=datetime.now(UTC),
             state={
                 "operations_schema": int(operations_after["schema_version"]),
-                "operations_baseline_sha256": str(
-                    operations_after["baseline_sha256"]
-                ),
+                "operations_baseline_sha256": str(operations_after["baseline_sha256"]),
             },
         )
 
@@ -328,12 +326,9 @@ def _recover_local_state_upgrade_under_lease(
         raise ValueError("upgrade backup has no unique operations ledger")
     database_before = _database_baseline(backup_database)
     operations_before = _sqlite_baseline(operations_entries[0])
-    if (
-        database_before["baseline_sha256"]
-        != pre_upgrade.get("analytical_baseline_sha256")
-        or operations_before["baseline_sha256"]
-        != pre_upgrade.get("operations_baseline_sha256")
-    ):
+    if database_before["baseline_sha256"] != pre_upgrade.get(
+        "analytical_baseline_sha256"
+    ) or operations_before["baseline_sha256"] != pre_upgrade.get("operations_baseline_sha256"):
         raise ValueError("upgrade backup baseline differs from prepared evidence")
 
     existing = {path.name for path in journal.glob("*.json")}
@@ -524,7 +519,8 @@ def _read_upgrade_phase(
         envelope.get("document_kind") != LOCAL_STATE_UPGRADE_KIND
         or envelope.get("schema_version") != LOCAL_STATE_UPGRADE_SCHEMA_VERSION
         or not isinstance(payload, dict)
-        or set(payload) != {
+        or set(payload)
+        != {
             "phase",
             "previous_payload_sha256",
             "recorded_at",
@@ -614,9 +610,9 @@ def _database_baseline(path: Path) -> dict[str, Any]:
             for table in tables
         }
         if "fundamental_versions" in evidence:
-            boundary = store.query(
-                "SELECT MAX(version_sequence) AS n FROM fundamental_versions"
-            )[0]["n"]
+            boundary = store.query("SELECT MAX(version_sequence) AS n FROM fundamental_versions")[
+                0
+            ]["n"]
             evidence["fundamental_versions"]["additive_boundary"] = {
                 "version_sequence_max": int(boundary) if boundary is not None else None,
             }
@@ -624,9 +620,7 @@ def _database_baseline(path: Path) -> dict[str, Any]:
             evidence["schema_migrations"]["additive_boundary"] = {
                 "names": [
                     str(row["name"])
-                    for row in store.query(
-                        "SELECT name FROM schema_migrations ORDER BY name"
-                    )
+                    for row in store.query("SELECT name FROM schema_migrations ORDER BY name")
                 ]
             }
     finally:
@@ -672,9 +666,7 @@ def _require_duckdb_rows_unchanged(before: dict[str, Any], path: Path) -> None:
                 order_columns=list(expected["order_columns"]),
             )
             if current != expected:
-                raise RuntimeError(
-                    f"analytical upgrade changed pre-existing rows in {table}"
-                )
+                raise RuntimeError(f"analytical upgrade changed pre-existing rows in {table}")
     finally:
         store.close()
 
@@ -689,21 +681,16 @@ def _duckdb_table_evidence(
 ) -> dict[str, Any]:
     described = store.query(f"DESCRIBE {_quote_identifier(table)}")
     current_columns = [
-        {"name": str(row["column_name"]), "type": str(row["column_type"])}
-        for row in described
+        {"name": str(row["column_name"]), "type": str(row["column_type"])} for row in described
     ]
     selected_names = (
-        [item["name"] for item in current_columns]
-        if columns is None
-        else list(columns)
+        [item["name"] for item in current_columns] if columns is None else list(columns)
     )
     current_by_name = {item["name"]: item for item in current_columns}
     try:
         selected_columns = [current_by_name[name] for name in selected_names]
     except KeyError as exc:
-        raise RuntimeError(
-            f"analytical upgrade removed column {exc.args[0]} from {table}"
-        ) from exc
+        raise RuntimeError(f"analytical upgrade removed column {exc.args[0]} from {table}") from exc
     ordering = list(order_columns or selected_names)
     if any(name not in selected_names for name in ordering):
         ordering = selected_names
@@ -711,8 +698,7 @@ def _duckdb_table_evidence(
     order_sql = ",".join(_quote_identifier(name) for name in ordering)
     filter_sql = f" WHERE {where_sql}" if where_sql else ""
     cursor = store.execute(
-        f"SELECT {selected_sql} FROM {_quote_identifier(table)}"
-        f"{filter_sql} ORDER BY {order_sql}"
+        f"SELECT {selected_sql} FROM {_quote_identifier(table)}{filter_sql} ORDER BY {order_sql}"
     )
     digest = hashlib.sha256()
     rows = 0
@@ -776,9 +762,7 @@ def _require_additive_duckdb_rows_unchanged(
         where_sql=where_sql,
     )
     if current != expected_projection:
-        raise RuntimeError(
-            f"analytical upgrade changed pre-existing rows in {table}"
-        )
+        raise RuntimeError(f"analytical upgrade changed pre-existing rows in {table}")
 
 
 def _validate_upgraded_database(
@@ -790,9 +774,7 @@ def _validate_upgraded_database(
     try:
         store.require_universe_change_activation_schema()
         fundamentals = int(store.query("SELECT COUNT(*) AS n FROM fundamentals")[0]["n"])
-        versions = int(
-            store.query("SELECT COUNT(*) AS n FROM fundamental_versions")[0]["n"]
-        )
+        versions = int(store.query("SELECT COUNT(*) AS n FROM fundamental_versions")[0]["n"])
         marker = int(
             store.query(
                 "SELECT COUNT(*) AS n FROM schema_migrations WHERE name = ?",
@@ -800,9 +782,7 @@ def _validate_upgraded_database(
             )[0]["n"]
         )
         hard_failures = [
-            str(row["check"])
-            for row in store.data_quality_report()
-            if row["status"] == "fail"
+            str(row["check"]) for row in store.data_quality_report() if row["status"] == "fail"
         ]
         version_evidence = _duckdb_table_evidence(
             store,
@@ -899,17 +879,13 @@ def _sqlite_baseline(path: Path) -> dict[str, Any]:
         for table in tables:
             quoted_table = _quote_identifier(table)
             columns = [
-                str(row[1])
-                for row in connection.execute(f"PRAGMA table_info({quoted_table})")
+                str(row[1]) for row in connection.execute(f"PRAGMA table_info({quoted_table})")
             ]
             quoted_columns = ",".join(_quote_identifier(column) for column in columns)
             rows = connection.execute(
                 f"SELECT {quoted_columns} FROM {quoted_table} ORDER BY rowid"
             ).fetchall()
-            canonical_rows = [
-                [_canonical_sqlite_value(value) for value in row]
-                for row in rows
-            ]
+            canonical_rows = [[_canonical_sqlite_value(value) for value in row] for row in rows]
             encoded = json.dumps(
                 canonical_rows,
                 sort_keys=True,
@@ -980,10 +956,7 @@ def _sqlite_table_projection(
         rows = connection.execute(
             f"SELECT {quoted_columns} FROM {quoted_table} ORDER BY rowid"
         ).fetchall()
-    canonical_rows = [
-        [_canonical_sqlite_value(value) for value in row]
-        for row in rows
-    ]
+    canonical_rows = [[_canonical_sqlite_value(value) for value in row] for row in rows]
     encoded = json.dumps(
         canonical_rows,
         sort_keys=True,
@@ -1002,8 +975,7 @@ def _sqlite_upgrade_projection(baseline: dict[str, Any]) -> dict[str, Any]:
         "schema_version": int(baseline["schema_version"]),
         "baseline_sha256": str(baseline["baseline_sha256"]),
         "table_rows": {
-            table: int(evidence["rows"])
-            for table, evidence in sorted(baseline["tables"].items())
+            table: int(evidence["rows"]) for table, evidence in sorted(baseline["tables"].items())
         },
     }
 

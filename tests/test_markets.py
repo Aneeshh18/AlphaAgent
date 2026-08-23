@@ -234,9 +234,7 @@ def test_active_listing_resolves_inside_its_interval(store) -> None:
         known_at="2025-01-01",
         source="test",
     )
-    found = active_listing(
-        store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30"
-    )
+    found = active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30")
     assert found is not None
     assert found.symbol == "RELIANCE"
     assert found.isin == ISIN
@@ -257,10 +255,7 @@ def test_active_listing_excludes_dates_before_the_interval(store) -> None:
         source="test",
     )
     assert (
-        active_listing(
-            store, security_id=SECURITY_ID, venue_id="xnse", as_of="2024-12-31"
-        )
-        is None
+        active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2024-12-31") is None
     )
 
 
@@ -278,17 +273,12 @@ def test_active_listing_treats_listed_end_as_half_open(store) -> None:
         source="test",
     )
     assert (
-        active_listing(
-            store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30"
-        )
+        active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30")
         is not None
     )
     # The end date itself is excluded: [start, end).
     assert (
-        active_listing(
-            store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-07-01"
-        )
-        is None
+        active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-07-01") is None
     )
 
 
@@ -347,10 +337,7 @@ def test_active_listing_defaults_known_as_of_to_as_of(store) -> None:
     )
     # Without an explicit known_as_of, the strict same-date reading applies.
     assert (
-        active_listing(
-            store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-03-01"
-        )
-        is None
+        active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-03-01") is None
     )
 
 
@@ -378,12 +365,8 @@ def test_active_listing_picks_the_latest_covering_interval(store) -> None:
         known_at="2025-01-01",
         source="test",
     )
-    earlier = active_listing(
-        store, security_id=SECURITY_ID, venue_id="xnse", as_of="2024-06-30"
-    )
-    later = active_listing(
-        store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30"
-    )
+    earlier = active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2024-06-30")
+    later = active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30")
     assert earlier is not None and earlier.symbol == "OLDNAME"
     assert later is not None and later.symbol == "RELIANCE"
 
@@ -402,8 +385,6 @@ def test_listing_dates_round_trip_as_dates(store) -> None:
     )
     assert listing.listed_start == date(2025, 1, 1)
     assert listing.listed_end is None
-    found = active_listing(
-        store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30"
-    )
+    found = active_listing(store, security_id=SECURITY_ID, venue_id="xnse", as_of="2025-06-30")
     assert found is not None
     assert found.listed_start == date(2025, 1, 1)

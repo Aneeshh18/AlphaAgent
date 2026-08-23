@@ -259,9 +259,7 @@ def test_price_rule_withholds_the_whole_scan_on_incomplete_actions() -> None:
 def test_price_rule_withholds_when_action_fields_are_absent() -> None:
     row = _price_row(date(2026, 8, 6), 100.0)
     row["split_ratio"] = None
-    store = _PriceStore(
-        {"sec-aaa": [_price_row(date(2026, 8, 5), 400.0), row]}
-    )
+    store = _PriceStore({"sec-aaa": [_price_row(date(2026, 8, 5), 400.0), row]})
     with pytest.raises(ValueError, match="split and dividend evidence"):
         scan_price_action_mismatch(store=store, as_of=DECISION)
 
@@ -353,9 +351,7 @@ def test_coverage_drop_creates_one_case_per_metric() -> None:
     )
     subjects = {row.subject_id for row in scan.observations}
     assert subjects == {"sp500:filed_members", "sp500:priced_members"}
-    filed = next(
-        row for row in scan.observations if row.subject_id == "sp500:filed_members"
-    )
+    filed = next(row for row in scan.observations if row.subject_id == "sp500:filed_members")
     assert filed.new_value["dropped"] == 7
     assert filed.rule_version == COVERAGE_RULE_VERSION
     assert scan.scope == "us-equity-coverage:sp500"
@@ -584,9 +580,7 @@ class _MappingStore:
 
 
 def test_mapping_rule_accepts_one_active_window_per_provider() -> None:
-    store = _MappingStore(
-        {"sec-aaa": [_mapping("yfinance", "AAA", date(2020, 1, 1))]}
-    )
+    store = _MappingStore({"sec-aaa": [_mapping("yfinance", "AAA", date(2020, 1, 1))]})
     scan = scan_mapping_drift(store=store, as_of=DECISION)
     assert scan.observations == ()
     assert scan.scope == "us-equity-mappings:sp500"
@@ -692,12 +686,8 @@ def test_mapping_rule_withholds_without_retained_boundary_evidence() -> None:
 
 def test_coverage_scan_is_stable_for_identical_evidence() -> None:
     rows = _coverage_rows(members=503, priced=503, filed=502)
-    first = scan_coverage_deterioration(
-        store=_CoverageStore(rows), as_of=DECISION, baseline=None
-    )
-    second = scan_coverage_deterioration(
-        store=_CoverageStore(rows), as_of=DECISION, baseline=None
-    )
+    first = scan_coverage_deterioration(store=_CoverageStore(rows), as_of=DECISION, baseline=None)
+    second = scan_coverage_deterioration(store=_CoverageStore(rows), as_of=DECISION, baseline=None)
     assert first.scan_id == second.scan_id
 
 
@@ -708,20 +698,12 @@ def test_share_and_filing_scans_are_stable_for_identical_evidence() -> None:
             _shares_row(date(2026, 3, 31), 4_000_000.0),
         ]
     }
-    first = scan_share_count_jump(
-        store=_FundamentalStore(shares=shares), as_of=DECISION
-    )
-    second = scan_share_count_jump(
-        store=_FundamentalStore(shares=shares), as_of=DECISION
-    )
+    first = scan_share_count_jump(store=_FundamentalStore(shares=shares), as_of=DECISION)
+    second = scan_share_count_jump(store=_FundamentalStore(shares=shares), as_of=DECISION)
     assert first.scan_id == second.scan_id
 
-    third = scan_conflicting_filings(
-        store=_FundamentalStore(conflicts={}), as_of=DECISION
-    )
-    fourth = scan_conflicting_filings(
-        store=_FundamentalStore(conflicts={}), as_of=DECISION
-    )
+    third = scan_conflicting_filings(store=_FundamentalStore(conflicts={}), as_of=DECISION)
+    fourth = scan_conflicting_filings(store=_FundamentalStore(conflicts={}), as_of=DECISION)
     assert third.scan_id == fourth.scan_id
 
 
@@ -878,21 +860,11 @@ def test_share_rule_orders_hon_by_filing_vintage() -> None:
     store = _FundamentalStore(
         shares={
             "iss-hon": [
-                _shares_row(
-                    date(2025, 3, 31), 642_700_000.0, date(2026, 4, 23)
-                ),
-                _shares_row(
-                    date(2025, 6, 30), 317_500_000.0, date(2026, 7, 23)
-                ),
-                _shares_row(
-                    date(2025, 12, 31), 635_300_000.0, date(2026, 2, 17)
-                ),
-                _shares_row(
-                    date(2026, 1, 23), 635_675_701.0, date(2026, 2, 17)
-                ),
-                _shares_row(
-                    date(2026, 6, 30), 316_940_010.0, date(2026, 7, 24)
-                ),
+                _shares_row(date(2025, 3, 31), 642_700_000.0, date(2026, 4, 23)),
+                _shares_row(date(2025, 6, 30), 317_500_000.0, date(2026, 7, 23)),
+                _shares_row(date(2025, 12, 31), 635_300_000.0, date(2026, 2, 17)),
+                _shares_row(date(2026, 1, 23), 635_675_701.0, date(2026, 2, 17)),
+                _shares_row(date(2026, 6, 30), 316_940_010.0, date(2026, 7, 24)),
             ]
         }
     )
@@ -905,8 +877,7 @@ def test_share_rule_orders_hon_by_filing_vintage() -> None:
     assert finding.evidence["comparison_mode"] == "inter_vintage"
     assert finding.new_value["change_fraction"] == pytest.approx(-0.506, abs=1e-5)
     assert all(
-        row.new_value.get("change_fraction") != pytest.approx(1.001)
-        for row in scan.observations
+        row.new_value.get("change_fraction") != pytest.approx(1.001) for row in scan.observations
     )
 
 
@@ -914,12 +885,8 @@ def test_share_rule_catches_an_intra_vintage_scale_error() -> None:
     store = _FundamentalStore(
         shares={
             "iss-aaa": [
-                _shares_row(
-                    date(2025, 12, 31), 1_000_000.0, date(2026, 5, 1)
-                ),
-                _shares_row(
-                    date(2026, 3, 31), 10_000_000.0, date(2026, 5, 1)
-                ),
+                _shares_row(date(2025, 12, 31), 1_000_000.0, date(2026, 5, 1)),
+                _shares_row(date(2026, 3, 31), 10_000_000.0, date(2026, 5, 1)),
             ]
         }
     )
@@ -932,9 +899,7 @@ def test_share_rule_catches_an_intra_vintage_scale_error() -> None:
 
 
 def test_share_rule_needs_two_observations() -> None:
-    store = _FundamentalStore(
-        shares={"iss-aaa": [_shares_row(date(2026, 3, 31), 1_000_000.0)]}
-    )
+    store = _FundamentalStore(shares={"iss-aaa": [_shares_row(date(2026, 3, 31), 1_000_000.0)]})
     scan = scan_share_count_jump(store=store, as_of=DECISION)
     assert scan.observations == ()
     assert scan.evidence["examined_issuers"] == 0
@@ -956,9 +921,7 @@ def test_share_rule_reports_a_non_positive_count_instead_of_withholding() -> Non
         }
     )
     scan = scan_share_count_jump(store=store, as_of=DECISION)
-    invalid = [
-        row for row in scan.observations if row.subject_type == "issuer_share_count"
-    ]
+    invalid = [row for row in scan.observations if row.subject_type == "issuer_share_count"]
     assert len(invalid) == 1
     assert invalid[0].new_value["shares_out"] == 0.0
     assert invalid[0].severity == "high"
@@ -1149,9 +1112,7 @@ def _clean_scan(rule_id: str):
         )
     if rule_id == MAPPING_RULE_ID:
         return scan_mapping_drift(
-            store=_MappingStore(
-                {"sec-aaa": [_mapping("yfinance", "AAA", date(2020, 1, 1))]}
-            ),
+            store=_MappingStore({"sec-aaa": [_mapping("yfinance", "AAA", date(2020, 1, 1))]}),
             as_of=DECISION,
         )
     if rule_id == SHARES_RULE_ID:
@@ -1262,9 +1223,7 @@ def _boundary_store(rule_id: str):
         store = _MappingStore({"sec-aaa": [_mapping("yfinance", "AAA", date(2020, 1, 1))]})
         scan_mapping_drift(store=store, as_of=DECISION)
     elif rule_id == SHARES_RULE_ID:
-        store = _FundamentalStore(
-            shares={"iss-aaa": [_shares_row(date(2026, 3, 31), 1_000_000.0)]}
-        )
+        store = _FundamentalStore(shares={"iss-aaa": [_shares_row(date(2026, 3, 31), 1_000_000.0)]})
         scan_share_count_jump(store=store, as_of=DECISION)
     elif rule_id == FILINGS_RULE_ID:
         store = _FundamentalStore(conflicts={})
@@ -1492,9 +1451,7 @@ def test_factor_rule_refuses_a_baseline_from_another_model() -> None:
         scan_factor_percentile_jump(
             store=_FactorStore(),
             as_of=DECISION,
-            baseline=_factor_snapshot(
-                date(2026, 8, 6), {"AAA": 20.0}, factor_model="qvml"
-            ),
+            baseline=_factor_snapshot(date(2026, 8, 6), {"AAA": 20.0}, factor_model="qvml"),
             current=_factor_snapshot(DECISION, {"AAA": 85.0}),
         )
 
@@ -1504,9 +1461,7 @@ def test_factor_rule_refuses_a_baseline_from_another_universe() -> None:
         scan_factor_percentile_jump(
             store=_FactorStore(),
             as_of=DECISION,
-            baseline=_factor_snapshot(
-                date(2026, 8, 6), {"AAA": 20.0}, universe_id="nifty50"
-            ),
+            baseline=_factor_snapshot(date(2026, 8, 6), {"AAA": 20.0}, universe_id="nifty50"),
             current=_factor_snapshot(DECISION, {"AAA": 85.0}),
         )
 
@@ -1574,9 +1529,7 @@ def test_factor_rule_keeps_score_maps_out_of_scan_evidence() -> None:
 # ----------------------------------------------------------------------
 def test_factor_baseline_round_trips_through_disk(tmp_path) -> None:
     snapshot = _factor_snapshot(date(2026, 8, 6), {"AAA": 50.0, "BBB": 10.0})
-    path = anomalies.record_factor_percentile_baseline(
-        snapshot, baseline_dir=tmp_path
-    )
+    path = anomalies.record_factor_percentile_baseline(snapshot, baseline_dir=tmp_path)
     assert path.is_file()
 
     reloaded = anomalies.latest_factor_percentile_baseline(
@@ -1586,9 +1539,7 @@ def test_factor_baseline_round_trips_through_disk(tmp_path) -> None:
 
 
 def test_factor_baseline_returns_none_when_nothing_recorded(tmp_path) -> None:
-    assert (
-        anomalies.latest_factor_percentile_baseline(baseline_dir=tmp_path) is None
-    )
+    assert anomalies.latest_factor_percentile_baseline(baseline_dir=tmp_path) is None
 
 
 def test_factor_baseline_picks_the_most_recent_snapshot(tmp_path) -> None:

@@ -282,9 +282,7 @@ def test_home_model_routes_expired_proposal_to_read_only_rollover_preview() -> N
 
     assert model.paper.value == "Expired"
     assert model.next_action.title == "Preview the governed prospective rollover"
-    assert "never fills the expired proposal or activates a successor" in (
-        model.next_action.detail
-    )
+    assert "never fills the expired proposal or activates a successor" in (model.next_action.detail)
     assert model.next_action.command == "aios forward-rollover"
     assert "--confirm-rollover" not in model.next_action.command
 
@@ -396,13 +394,18 @@ def test_paper_view_model_keeps_all_governance_stages_visible() -> None:
 
 def test_paper_view_model_marks_policy_drift_and_timing_failure_as_blocked() -> None:
     monitor = _waiting_monitor()
-    monitor["forward"] = {"ready": False}
+    monitor["forward"] = {
+        "ready": False,
+        "changed_policy_files": ["src/aios/paper.py"],
+    }
     monitor["proposal"]["timing"] = {"status": "expired"}
 
     model = build_paper_view_model(monitor)
 
     assert model.status.value == "Blocked"
+    assert model.status.detail == "Frozen policy changed: src/aios/paper.py."
     assert model.stages[1].value == "Policy Drift"
+    assert model.stages[1].detail == "Changed: src/aios/paper.py."
     assert model.stages[1].tone == "danger"
     assert model.stages[2].value == "Blocked"
     assert model.stages[2].tone == "danger"

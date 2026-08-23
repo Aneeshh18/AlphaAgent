@@ -1,0 +1,2 @@
+provider,provider_symbol,security_id,data_start,data_end,mapping_status,verified_date,source
+yfinance,RDDT,aios:bounded:sp500:rddt,2026-08-18,2026-08-20,verified,2026-08-19,https://query1.finance.yahoo.com/v8/finance/chart/RDDT

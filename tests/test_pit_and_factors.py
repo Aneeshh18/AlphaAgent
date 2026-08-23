@@ -20,6 +20,7 @@ from aios.factors.common import (
     factor_cache_scope,
     factor_price_history,
     metric_value,
+    positive_number,
     ttm_sum,
 )
 from aios.factors.common import (
@@ -218,8 +219,7 @@ def test_decision_scoped_factor_store_uses_bounded_batch_reads(monkeypatch, tmp_
                 for ticker in tickers
             ] == [100, 200, 300]
             assert [
-                factor_latest_price(factor_store, ticker, "2024-12-31")
-                for ticker in tickers
+                factor_latest_price(factor_store, ticker, "2024-12-31") for ticker in tickers
             ] == [11, 21, 31]
             assert [
                 [
@@ -368,6 +368,39 @@ def test_value_restores_contemporaneous_price_before_combining_sec_facts(tmp_pat
         store.close()
 
 
+@pytest.mark.parametrize("shares_out", [0.0, -10.0])
+def test_value_withholds_nonpositive_share_counts(tmp_path, shares_out):
+    store = Store(tmp_path / "invalid-share-factor.duckdb")
+    try:
+        store.upsert_fundamentals(
+            [
+                _fundamental("TEST", "2023-12-31", "2024-02-01", "shares_out", shares_out),
+                _fundamental("TEST", "2023-12-31", "2024-02-01", "debt_total", 20),
+                _fundamental("TEST", "2023-12-31", "2024-02-01", "cash", 5),
+            ]
+        )
+        store.upsert_prices(
+            [
+                {
+                    "ticker": "TEST",
+                    "date": "2024-02-01",
+                    "close": 100,
+                    "actions_complete": True,
+                    "close_split_adjusted": False,
+                    "source": "test",
+                }
+            ]
+        )
+
+        snap = compute_value_raw("TEST", "2024-02-01", store)
+
+        assert snap.market_cap is None
+        assert snap.enterprise_value is None
+        assert "shares_out" in snap.missing
+    finally:
+        store.close()
+
+
 def test_ingest_history_records_success_and_failure(tmp_path):
     store = Store(tmp_path / "audit.duckdb")
     try:
@@ -507,6 +540,73 @@ def test_purge_legacy_ebitda_is_narrow(tmp_path):
         assert store.purge_legacy_ebitda() == 1
         assert store.query("SELECT COUNT(*) AS n FROM fundamentals")[0]["n"] == 1
         assert store.query("SELECT metric FROM fundamentals")[0]["metric"] == "revenue"
+    finally:
+        store.close()
+
+
+def test_quarantine_fundamental_rows_moves_only_the_exact_key(tmp_path):
+    store = Store(tmp_path / "quarantine-fundamentals.duckdb")
+    try:
+        store.upsert_fundamentals(
+            [
+                _fundamental("BAD", "2026-04-20", "2026-04-28", "shares_out", 774878436.0),
+                _fundamental("BAD", "2026-04-20", "2026-04-28", "revenue", 100.0),
+                _fundamental("GOOD", "2026-04-20", "2026-04-28", "shares_out", 31673346.0),
+            ]
+        )
+
+        moved = store.quarantine_fundamental_rows(
+            [("BAD", date(2026, 4, 20), date(2026, 4, 28), "shares_out")],
+            reason="Implausible relative to issuer's own real share count; SEC filing"
+            " re-verified live and confirms the filer's own XBRL fact is wrong.",
+        )
+
+        assert moved == 1
+        remaining = store.query("SELECT ticker, metric FROM fundamentals ORDER BY ticker, metric")
+        assert [(row["ticker"], row["metric"]) for row in remaining] == [
+            ("BAD", "revenue"),
+            ("GOOD", "shares_out"),
+        ]
+        quarantined = store.query(
+            "SELECT ticker, metric, value, quarantine_reason FROM fundamentals_quarantine"
+        )
+        assert len(quarantined) == 1
+        assert quarantined[0]["ticker"] == "BAD"
+        assert quarantined[0]["value"] == 774878436.0
+        assert "Implausible" in quarantined[0]["quarantine_reason"]
+        tombstones = store.query(
+            "SELECT is_deleted FROM fundamental_versions "
+            "WHERE ticker = 'BAD' AND metric = 'shares_out' AND is_deleted = TRUE"
+        )
+        assert len(tombstones) == 1
+    finally:
+        store.close()
+
+
+def test_quarantine_fundamental_rows_requires_a_reason(tmp_path):
+    store = Store(tmp_path / "quarantine-fundamentals-reason.duckdb")
+    try:
+        store.upsert_fundamentals(
+            [_fundamental("BAD", "2026-04-20", "2026-04-28", "shares_out", 774878436.0)]
+        )
+        with pytest.raises(ValueError, match="requires a reason"):
+            store.quarantine_fundamental_rows(
+                [("BAD", date(2026, 4, 20), date(2026, 4, 28), "shares_out")],
+                reason="   ",
+            )
+        assert store.query("SELECT COUNT(*) AS n FROM fundamentals")[0]["n"] == 1
+    finally:
+        store.close()
+
+
+def test_quarantine_fundamental_rows_refuses_an_unknown_key(tmp_path):
+    store = Store(tmp_path / "quarantine-fundamentals-unknown.duckdb")
+    try:
+        with pytest.raises(ValueError, match="key not found"):
+            store.quarantine_fundamental_rows(
+                [("NOPE", date(2026, 4, 20), date(2026, 4, 28), "shares_out")],
+                reason="test",
+            )
     finally:
         store.close()
 
@@ -940,6 +1040,37 @@ def test_piotroski_counts_only_criteria_with_available_inputs(tmp_path):
         store.close()
 
 
+def test_piotroski_does_not_score_a_nonpositive_current_share_count(tmp_path):
+    store = Store(tmp_path / "piotroski-invalid-shares.duckdb")
+    try:
+        store.upsert_fundamentals(
+            [_fundamental("TEST", "2023-09-30", "2023-12-01", "shares_out", 100)]
+        )
+
+        score, evaluated = quality_factor._piotroski_f_score(
+            store=store,
+            ticker="TEST",
+            as_of="2024-12-31",
+            prior_as_of="2023-12-31",
+            ttm_net_income=None,
+            ttm_cfo=None,
+            ttm_gross_profit=None,
+            ttm_revenue=None,
+            cur_roa=None,
+            prior_roa=None,
+            total_assets=None,
+            debt_total=None,
+            current_assets=None,
+            current_liabilities=None,
+            shares_out=positive_number(0.0),
+        )
+
+        assert score is None
+        assert evaluated == 0
+    finally:
+        store.close()
+
+
 def test_value_derives_ebitda_instead_of_using_mislabeled_net_income(tmp_path):
     store = Store(tmp_path / "value.duckdb")
     try:
@@ -1133,13 +1264,11 @@ def test_fred_normalized_export_is_linked_and_replay_verified(
         assert snapshot["artifact_kind"] == "normalized_provider_export"
         assert snapshot["parsed_row_count"] == 1
         assert snapshot["parsed_rows_sha256"]
-        assert store.query(
-            "SELECT run_id, role FROM ingest_raw_snapshots"
-        ) == [{"run_id": "macro-run", "role": "macro:GDP"}]
+        assert store.query("SELECT run_id, role FROM ingest_raw_snapshots") == [
+            {"run_id": "macro-run", "role": "macro:GDP"}
+        ]
         payload_record = store.raw_payload_record(snapshot["payload_sha256"])
-        payload = gzip.decompress(
-            (tmp_path / payload_record["relative_path"]).read_bytes()
-        )
+        payload = gzip.decompress((tmp_path / payload_record["relative_path"]).read_bytes())
         assert fred_ingest.parse_fred_normalized_export(payload) == rows
         assert (
             verify_raw_snapshots(
@@ -1304,9 +1433,7 @@ def test_macro_ingest_accepts_treasury_for_a_failed_fred_yield(
         run = store.ingest_history(1)[0]
         assert run["status"] == "warning"
         assert "official Treasury fallback succeeded" in run["error"]
-        assert store.pit_macro_history("DGS10", "2026-07-24")[0]["source"] == (
-            "treasury"
-        )
+        assert store.pit_macro_history("DGS10", "2026-07-24")[0]["source"] == ("treasury")
     finally:
         store.close()
 

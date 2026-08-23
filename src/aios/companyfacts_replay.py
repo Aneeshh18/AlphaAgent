@@ -383,9 +383,7 @@ def scoped_source_evidence_many(
         if received_on > decision_as_of:
             continue
         current = newest.get(issuer_id)
-        if current is None or _evidence_order_key(normalized) > _evidence_order_key(
-            current
-        ):
+        if current is None or _evidence_order_key(normalized) > _evidence_order_key(current):
             newest[issuer_id] = normalized
     return newest
 
@@ -601,12 +599,17 @@ def _classify_issuer(
     return result
 
 
-def _source_gate_reasons(evidence: dict[str, Any]) -> list[str]:
+def _source_gate_reasons(
+    evidence: dict[str, Any],
+    *,
+    allowed_parser_versions: frozenset[str] | None = None,
+) -> list[str]:
     reasons: list[str] = []
     if evidence.get("provider") != "sec-edgar" or evidence.get("dataset") != "companyfacts":
         reasons.append("wrong_source_dataset")
     parser = evidence.get("parser_version")
-    if parser != COMPANYFACTS_PARSER_VERSION:
+    allowed_parsers = allowed_parser_versions or frozenset({COMPANYFACTS_PARSER_VERSION})
+    if parser not in allowed_parsers:
         reasons.append(
             "capture_only"
             if parser in CAPTURE_ONLY_PARSER_VERSIONS

@@ -92,9 +92,7 @@ def _run_git(root: Path, *args: str) -> str:
     except FileNotFoundError as exc:
         raise ValueError("git is not available to fingerprint this run") from exc
     except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"git {' '.join(args)} failed: {exc.stderr.strip()}"
-        ) from exc
+        raise ValueError(f"git {' '.join(args)} failed: {exc.stderr.strip()}") from exc
     except subprocess.TimeoutExpired as exc:
         raise ValueError(f"git {' '.join(args)} timed out") from exc
     return completed.stdout.strip()
@@ -185,8 +183,7 @@ def register_experiment(
         raise ValueError(f"backtest artifact does not exist: {artifact_path}")
     if (parent_experiment_id is None) != (comparison_reason is None):
         raise ValueError(
-            "a parent experiment and its comparison reason must both be set "
-            "or both be absent"
+            "a parent experiment and its comparison reason must both be set or both be absent"
         )
 
     fingerprint = git_fingerprint(project_root=project_root)
@@ -209,8 +206,7 @@ def register_experiment(
         "regime": result.regime_metrics.to_dict(),
         "baseline": result.baseline_metrics.to_dict(),
         "benchmark": {
-            ticker: benchmark.to_dict()
-            for ticker, benchmark in result.benchmark_metrics.items()
+            ticker: benchmark.to_dict() for ticker, benchmark in result.benchmark_metrics.items()
         },
         "significance": result.strategy_vs_benchmark_significance(),
         "comparison_periods": result.comparison_periods,
@@ -258,9 +254,7 @@ def load_experiment(
     recomputed = dict(document)
     recomputed.pop("document_sha256", None)
     if canonical_sha256(recomputed) != stored_hash:
-        raise ValueError(
-            f"registered experiment failed integrity check: {experiment_id}"
-        )
+        raise ValueError(f"registered experiment failed integrity check: {experiment_id}")
     return document
 
 
@@ -336,9 +330,7 @@ def compare_experiments(
             "start": document["parameters"].get("start"),
             "end": document["parameters"].get("end"),
             "excluded_tickers": document["parameters"].get("excluded_tickers"),
-            "research_policy_name": (
-                research_policy.get("name") if research_policy else None
-            ),
+            "research_policy_name": (research_policy.get("name") if research_policy else None),
             "research_policy_version": (
                 research_policy.get("version") if research_policy else None
             ),

@@ -254,11 +254,7 @@ def test_stable_reference_batch_accepts_current_completed_session_boundary(tmp_p
                 "cik": "1",
                 "name": "Test Corporation",
                 "tickers": ["TST"],
-                "filings": {
-                    "recent": {
-                        "filingDate": [(start - timedelta(days=1)).isoformat()]
-                    }
-                },
+                "filings": {"recent": {"filingDate": [(start - timedelta(days=1)).isoformat()]}},
             }
 
         result = build_stable_reference_batch(

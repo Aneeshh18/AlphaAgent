@@ -140,10 +140,7 @@ def test_current_us_refresh_retains_each_price_failure_and_continues() -> None:
 
 
 def test_fundamental_transport_circuit_stops_systemic_provider_failure() -> None:
-    members = [
-        {"ticker": f"T{index}", "security_id": f"sec-{index}"}
-        for index in range(1, 6)
-    ]
+    members = [{"ticker": f"T{index}", "security_id": f"sec-{index}"} for index in range(1, 6)]
 
     class CircuitStore(FakeStore):
         def issuer_id_for_security(self, security_id: str, as_of: date) -> str:
@@ -181,10 +178,7 @@ def test_fundamental_transport_circuit_stops_systemic_provider_failure() -> None
 
 
 def test_price_transport_circuit_does_not_attempt_remaining_securities() -> None:
-    members = [
-        {"ticker": f"T{index}", "security_id": f"sec-{index}"}
-        for index in range(1, 6)
-    ]
+    members = [{"ticker": f"T{index}", "security_id": f"sec-{index}"} for index in range(1, 6)]
     attempted: list[str] = []
 
     def fail_transport(security_id: str) -> int:

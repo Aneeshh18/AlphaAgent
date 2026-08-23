@@ -224,6 +224,60 @@ def test_critical_data_case_preempts_incidents_and_keeps_research_separate() -> 
     assert "paper-execute" not in result.canonical_json()
 
 
+def test_deferred_anomaly_case_does_not_block_operations() -> None:
+    operations = _operations()
+    operations["anomaly_cases"] = [
+        {
+            "case_id": "case-deferred",
+            "severity": "high",
+            "state": "deferred",
+            "title": "Filer-side scale defect, awaiting the issuer's own correction",
+        }
+    ]
+    operations["anomaly_case_summary"] = {
+        "unresolved": 1,
+        "critical_unresolved": 0,
+        "blocking_unresolved": 0,
+        "critical_blocking_unresolved": 0,
+    }
+
+    result = build_operator_preflight(_readiness(), _monitor(), operations)
+
+    assert result.operations.available is True
+    assert result.operations.state != "critical"
+    assert "case-deferred" not in result.operations.blockers
+
+
+def test_open_anomaly_case_still_blocks_operations_alongside_a_deferred_one() -> None:
+    operations = _operations()
+    operations["anomaly_cases"] = [
+        {
+            "case_id": "case-open",
+            "severity": "high",
+            "state": "open",
+            "title": "Never-reviewed finding",
+        },
+        {
+            "case_id": "case-deferred",
+            "severity": "high",
+            "state": "deferred",
+            "title": "Filer-side scale defect, awaiting the issuer's own correction",
+        },
+    ]
+    operations["anomaly_case_summary"] = {
+        "unresolved": 2,
+        "critical_unresolved": 0,
+        "blocking_unresolved": 1,
+        "critical_blocking_unresolved": 0,
+    }
+
+    result = build_operator_preflight(_readiness(), _monitor(), operations)
+
+    assert result.operations.available is False
+    assert "case-open" in result.operations.blockers
+    assert "case-deferred" not in result.operations.blockers
+
+
 def test_noncritical_warning_does_not_hide_time_bounded_paper_review() -> None:
     operations = _operations()
     operations["incidents"] = [
@@ -400,9 +454,7 @@ def test_enabled_route_dead_letter_requires_operations_review() -> None:
 
     assert result.operations.state == "needs_review"
     assert "notification_delivery_dead_letter" in result.operations.blockers
-    assert result.next_action.command == (
-        "aios notifications --needs-review --limit 1000"
-    )
+    assert result.next_action.command == ("aios notifications --needs-review --limit 1000")
 
 
 def test_disabled_route_dead_letters_do_not_conflate_optional_delivery() -> None:

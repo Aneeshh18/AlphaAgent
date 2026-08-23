@@ -129,7 +129,7 @@ TimeoutStartSec={DAILY_SERVICE_TIMEOUT}
             # timer would make the scheduler the approver, which is exactly the
             # principle this system exists to hold.
             + f"ExecStartPost=-{serialized_launcher} autopilot\n"
-            + f"ExecStartPost={serialized_launcher} health\n"
+            + f"ExecStartPost={serialized_launcher} health --research-only\n"
             + f"ExecStartPost=-{launcher_value} alert-service-recovered --unit %n\n"
         ),
         "aios-us-daily.timer": _timer_unit(
@@ -143,17 +143,13 @@ TimeoutStartSec={DAILY_SERVICE_TIMEOUT}
                 "[Unit]\n",
                 "[Unit]\nDescription=AIOS weekly SEC filing refresh\n",
                 1,
-            )
-            .replace(
+            ).replace(
                 f"TimeoutStartSec={DAILY_SERVICE_TIMEOUT}",
                 f"TimeoutStartSec={FILINGS_SERVICE_TIMEOUT}",
                 1,
             )
-            + (
-                f"ExecStart={serialized_launcher} refresh-us-current "
-                "--no-prices --no-macro\n"
-            )
-            + f"ExecStartPost={serialized_launcher} health\n"
+            + (f"ExecStart={serialized_launcher} refresh-us-current --no-prices --no-macro\n")
+            + f"ExecStartPost={serialized_launcher} health --research-only\n"
             + f"ExecStartPost=-{launcher_value} alert-service-recovered --unit %n\n"
         ),
         "aios-us-filings.timer": _timer_unit(
@@ -166,8 +162,7 @@ TimeoutStartSec={DAILY_SERVICE_TIMEOUT}
                 "[Unit]\n",
                 "[Unit]\nDescription=AIOS weekly verified local backup\n",
                 1,
-            )
-            .replace(
+            ).replace(
                 f"TimeoutStartSec={DAILY_SERVICE_TIMEOUT}",
                 f"TimeoutStartSec={BACKUP_SERVICE_TIMEOUT}",
                 1,
@@ -657,10 +652,7 @@ def _path_text(value: Path) -> str:
 def _unit_scalar_path(value: Path) -> str:
     text = _path_text(value)
     return (
-        text.replace("\\", "\\x5c")
-        .replace(" ", "\\x20")
-        .replace("\t", "\\x09")
-        .replace("%", "%%")
+        text.replace("\\", "\\x5c").replace(" ", "\\x20").replace("\t", "\\x09").replace("%", "%%")
     )
 
 

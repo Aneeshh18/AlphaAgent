@@ -247,8 +247,7 @@ def _resolve_governed_stress_output_path(
         current /= component
         if current.is_symlink():
             raise ValueError(
-                "stress report directory cannot contain symbolic links: "
-                f"{allowed_directory}"
+                f"stress report directory cannot contain symbolic links: {allowed_directory}"
             )
 
     raw_destination = Path(output_path)
@@ -262,8 +261,7 @@ def _resolve_governed_stress_output_path(
         relative_destination = destination.relative_to(resolved_allowed_directory)
     except ValueError as exc:
         raise ValueError(
-            "stress report output must stay under "
-            f"{DEFAULT_STRESS_REPORT_DIRECTORY.as_posix()}"
+            f"stress report output must stay under {DEFAULT_STRESS_REPORT_DIRECTORY.as_posix()}"
         ) from exc
     if relative_destination == Path(".") or destination.suffix.lower() != ".json":
         raise ValueError(
@@ -698,9 +696,7 @@ def collect_target_stress_evidence(
             "stress price policy must match the certified market-factor observation window"
         )
     maximum_price_staleness = int(evidence_policy["maximum_price_staleness_days"])
-    maximum_revenue_fact_age = int(
-        evidence_policy["maximum_revenue_fact_known_age_days"]
-    )
+    maximum_revenue_fact_age = int(evidence_policy["maximum_revenue_fact_known_age_days"])
     minimum_liquidity_observations = int(evidence_policy["minimum_liquidity_observations"])
     decision_date = date.fromisoformat(stress_input.decision_date)
     evidence: list[TargetStressEvidence] = []
@@ -719,9 +715,7 @@ def collect_target_stress_evidence(
         ):
             blockers.append("liquidity:missing_average_daily_dollar_volume")
         if position.liquidity_observations < minimum_liquidity_observations:
-            blockers.append(
-                f"liquidity:minimum_observations:{minimum_liquidity_observations}"
-            )
+            blockers.append(f"liquidity:minimum_observations:{minimum_liquidity_observations}")
         liquidity_rows = _proposal_liquidity_evidence_rows(
             store,
             position.security_id,
@@ -793,11 +787,7 @@ def collect_target_stress_evidence(
                 reviewed_price = None
                 blockers.append("price:invalid_reviewed_close")
             else:
-                if (
-                    reviewed_price is None
-                    or not isfinite(reviewed_price)
-                    or reviewed_price <= 0
-                ):
+                if reviewed_price is None or not isfinite(reviewed_price) or reviewed_price <= 0:
                     reviewed_price = None
                     blockers.append("price:reviewed_close_unavailable")
         else:
@@ -814,17 +804,10 @@ def collect_target_stress_evidence(
         )
         if revenue_fact_rows:
             revenue_fact_evidence_sha256 = canonical_payload_sha256(
-                {
-                    "rows": [
-                        _canonical_revenue_fact_evidence_row(row)
-                        for row in revenue_fact_rows
-                    ]
-                }
+                {"rows": [_canonical_revenue_fact_evidence_row(row) for row in revenue_fact_rows]}
             )
             try:
-                known_dates = [
-                    _as_date(row["as_of_date"]) for row in revenue_fact_rows
-                ]
+                known_dates = [_as_date(row["as_of_date"]) for row in revenue_fact_rows]
             except (KeyError, TypeError, ValueError):
                 blockers.append("revenue_fact:invalid_known_date")
             else:
@@ -872,9 +855,7 @@ def _require_sha256(value: Any, label: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{label} must be a SHA-256 hex digest")
     candidate = value.strip().lower()
-    if len(candidate) != 64 or any(
-        character not in "0123456789abcdef" for character in candidate
-    ):
+    if len(candidate) != 64 or any(character not in "0123456789abcdef" for character in candidate):
         raise ValueError(f"{label} must be a SHA-256 hex digest")
     return candidate
 
@@ -1041,9 +1022,7 @@ def _validate_target_stress_evidence(
         ):
             raise ValueError(f"{row.ticker} stress evidence blockers are not canonical")
 
-        liquidity_blocked = any(
-            blocker.startswith("liquidity:") for blocker in row.blockers
-        )
+        liquidity_blocked = any(blocker.startswith("liquidity:") for blocker in row.blockers)
         if not liquidity_blocked:
             _finite_positive(
                 row.average_daily_dollar_volume,
@@ -1063,15 +1042,18 @@ def _validate_target_stress_evidence(
             )
 
         price_blocked = any(blocker.startswith("price:") for blocker in row.blockers)
-        price_complete = all(
-            value is not None
-            for value in (
-                row.reviewed_price,
-                row.reviewed_price_date,
-                row.annualized_volatility,
-                row.price_window_sha256,
+        price_complete = (
+            all(
+                value is not None
+                for value in (
+                    row.reviewed_price,
+                    row.reviewed_price_date,
+                    row.annualized_volatility,
+                    row.price_window_sha256,
+                )
             )
-        ) and row.price_observations >= minimum_price_observations
+            and row.price_observations >= minimum_price_observations
+        )
         if not price_complete and not price_blocked:
             raise ValueError(f"{row.ticker} incomplete price evidence is not blocked")
         if price_complete:
@@ -1083,9 +1065,7 @@ def _validate_target_stress_evidence(
                 raise ValueError(f"{row.ticker} price evidence is outside the decision window")
             _require_sha256(row.price_window_sha256, f"{row.ticker} price window")
 
-        revenue_blocked = any(
-            blocker.startswith("revenue_fact:") for blocker in row.blockers
-        )
+        revenue_blocked = any(blocker.startswith("revenue_fact:") for blocker in row.blockers)
         revenue_values = (
             row.latest_revenue_fact_known_date,
             row.revenue_fact_known_age_days,
@@ -1136,9 +1116,10 @@ def _validate_governance_context(governance_context: Mapping[str, Any] | None) -
         return
     if not isinstance(governance_context, Mapping):
         raise ValueError("stress governance context must be a mapping")
-    if not isinstance(governance_context.get("trial_id"), str) or not str(
-        governance_context["trial_id"]
-    ).strip():
+    if (
+        not isinstance(governance_context.get("trial_id"), str)
+        or not str(governance_context["trial_id"]).strip()
+    ):
         raise ValueError("stress governance context is missing its trial ID")
     _require_sha256(
         governance_context.get("trial_payload_sha256"),
@@ -1309,9 +1290,7 @@ def evaluate_proposal_stress(
         if result["result_kind"] == "deterministic_mark_shock"
     ]
     statistical_proxy_results = [
-        result
-        for result in numerical_results
-        if result["result_kind"] == "statistical_loss_proxy"
+        result for result in numerical_results if result["result_kind"] == "statistical_loss_proxy"
     ]
     largest_fixed = max(
         fixed_mark_results,
@@ -1368,26 +1347,18 @@ def evaluate_proposal_stress(
         "largest_fixed_shock_scenario_id": (
             largest_fixed["scenario_id"] if largest_fixed else None
         ),
-        "largest_fixed_shock_loss": (
-            largest_fixed["portfolio_loss"] if largest_fixed else None
-        ),
+        "largest_fixed_shock_loss": (largest_fixed["portfolio_loss"] if largest_fixed else None),
         "largest_fixed_shock_loss_pct": (
             largest_fixed["portfolio_loss_pct"] if largest_fixed else None
         ),
         "largest_statistical_proxy_scenario_id": (
-            largest_statistical_proxy["scenario_id"]
-            if largest_statistical_proxy
-            else None
+            largest_statistical_proxy["scenario_id"] if largest_statistical_proxy else None
         ),
         "largest_statistical_proxy_loss": (
-            largest_statistical_proxy["portfolio_loss"]
-            if largest_statistical_proxy
-            else None
+            largest_statistical_proxy["portfolio_loss"] if largest_statistical_proxy else None
         ),
         "largest_statistical_proxy_loss_pct": (
-            largest_statistical_proxy["portfolio_loss_pct"]
-            if largest_statistical_proxy
-            else None
+            largest_statistical_proxy["portfolio_loss_pct"] if largest_statistical_proxy else None
         ),
         "reference_finding_scenarios": sorted(
             result["scenario_id"]
@@ -1456,8 +1427,7 @@ def evaluate_proposal_stress(
     payload = {
         "stress_report_schema_version": STRESS_REPORT_SCHEMA_VERSION,
         "report_id": (
-            f"stress-{_slug(stress_input.proposal_id) or 'proposal'}-"
-            f"{analysis_sha256[:12]}"
+            f"stress-{_slug(stress_input.proposal_id) or 'proposal'}-{analysis_sha256[:12]}"
         ),
         "report_generation_status": report_generation_status,
         "source": source_payload,
@@ -1753,9 +1723,7 @@ def _evaluate_fixed_return_scenario(
     selected_tickers: set[str]
     if selected_sector is not None:
         selected_tickers = {
-            ticker
-            for ticker, row in evidence_by_ticker.items()
-            if row.sector == selected_sector
+            ticker for ticker, row in evidence_by_ticker.items() if row.sector == selected_sector
         }
     elif selector.get("kind") == "top_weighted":
         count = int(selector["count"])
@@ -1824,9 +1792,7 @@ def _evaluate_volatility_correlation_scenario(
             ]
         )
     variance = sum(
-        weights[row_index]
-        * weights[column_index]
-        * covariance[row_index][column_index]
+        weights[row_index] * weights[column_index] * covariance[row_index][column_index]
         for row_index in range(len(weights))
         for column_index in range(len(weights))
     )
@@ -1872,9 +1838,7 @@ def _evaluate_volatility_correlation_scenario(
                 "verified_annualized_volatility": evidence_by_ticker[
                     position.ticker
                 ].annualized_volatility,
-                "sensitivity_annualized_volatility": _clean_float(
-                    volatilities[row_index]
-                ),
+                "sensitivity_annualized_volatility": _clean_float(volatilities[row_index]),
                 "euler_loss_contribution": _clean_float(
                     stress_input.equity_basis * contribution_fraction
                 ),
@@ -1889,40 +1853,28 @@ def _evaluate_volatility_correlation_scenario(
 
     sector_proxy_contributions: list[dict[str, Any]] = []
     sector_labels = {
-        str(row["sector"]).strip() if row["sector"] else "Unclassified"
-        for row in position_rows
+        str(row["sector"]).strip() if row["sector"] else "Unclassified" for row in position_rows
     }
     for sector in sorted(sector_labels):
         members = [
             row
             for row in position_rows
-            if (str(row["sector"]).strip() if row["sector"] else "Unclassified")
-            == sector
+            if (str(row["sector"]).strip() if row["sector"] else "Unclassified") == sector
         ]
         contribution = sum(
-            float(row["euler_loss_contribution_pct_of_starting_equity"])
-            for row in members
+            float(row["euler_loss_contribution_pct_of_starting_equity"]) for row in members
         )
         sector_proxy_contributions.append(
             {
                 "sector": sector,
-                "euler_loss_contribution": _clean_float(
-                    stress_input.equity_basis * contribution
-                ),
-                "euler_loss_contribution_pct_of_starting_equity": _clean_float(
-                    contribution
-                ),
-                "euler_share_of_proxy_loss": _clean_float(
-                    contribution / portfolio_loss_fraction
-                ),
+                "euler_loss_contribution": _clean_float(stress_input.equity_basis * contribution),
+                "euler_loss_contribution_pct_of_starting_equity": _clean_float(contribution),
+                "euler_share_of_proxy_loss": _clean_float(contribution / portfolio_loss_fraction),
             }
         )
 
     reference_findings: list[dict[str, Any]] = []
-    if (
-        portfolio_loss_fraction
-        > stress_input.risk_policy.maximum_drawdown + _EPSILON
-    ):
+    if portfolio_loss_fraction > stress_input.risk_policy.maximum_drawdown + _EPSILON:
         reference_findings.append(
             _reference_limit_finding(
                 finding_id="loss_proxy_above_drawdown_reference",
@@ -1961,9 +1913,7 @@ def _evaluate_volatility_correlation_scenario(
         "portfolio_loss_pct": _clean_float(portfolio_loss_fraction),
         "stressed_drawdown": None,
         "stressed_annualized_volatility": None,
-        "sensitivity_portfolio_annualized_volatility": _clean_float(
-            portfolio_volatility
-        ),
+        "sensitivity_portfolio_annualized_volatility": _clean_float(portfolio_volatility),
         "volatility_loss_proxy_pct": _clean_float(portfolio_loss_fraction),
         "positions": position_rows,
         "sector_contributions": [],
@@ -2087,22 +2037,18 @@ def _assemble_scenario_result(
     equity_exhausted = stressed_equity == 0.0
     for row in position_rows:
         row["stressed_weight"] = (
-            None
-            if equity_exhausted
-            else _clean_float(row["stressed_notional"] / stressed_equity)
+            None if equity_exhausted else _clean_float(row["stressed_notional"] / stressed_equity)
         )
 
     sector_rows: list[dict[str, Any]] = []
     sector_labels = {
-        str(row["sector"]).strip() if row["sector"] else "Unclassified"
-        for row in position_rows
+        str(row["sector"]).strip() if row["sector"] else "Unclassified" for row in position_rows
     }
     for sector in sorted(sector_labels):
         members = [
             row
             for row in position_rows
-            if (str(row["sector"]).strip() if row["sector"] else "Unclassified")
-            == sector
+            if (str(row["sector"]).strip() if row["sector"] else "Unclassified") == sector
         ]
         starting_notional = sum(float(row["starting_notional"]) for row in members)
         stressed_notional = sum(float(row["stressed_notional"]) for row in members)
@@ -2112,9 +2058,7 @@ def _assemble_scenario_result(
                 "sector": sector,
                 "starting_weight": _clean_float(starting_notional / equity),
                 "stressed_weight": (
-                    None
-                    if equity_exhausted
-                    else _clean_float(stressed_notional / stressed_equity)
+                    None if equity_exhausted else _clean_float(stressed_notional / stressed_equity)
                 ),
                 "loss": _clean_float(loss),
                 "loss_pct_of_starting_equity": _clean_float(loss / equity),
@@ -2199,9 +2143,7 @@ def _assemble_scenario_result(
                 ),
             )
         )
-    liquidity_breaches = [
-        row for row in position_rows if row["liquidity_horizon_breach"]
-    ]
+    liquidity_breaches = [row for row in position_rows if row["liquidity_horizon_breach"]]
     if liquidity_breaches:
         max_exit_days = max(
             float(row["sessions_to_liquidate_at_policy_limit"])
@@ -2342,10 +2284,7 @@ def _evaluate_evidence_withholding_demonstration(
         "demonstration_outcome": (
             "live evidence is missing; dependent calculations must withhold output"
             if actual
-            else (
-                "policy documented only; current evidence is present and no outage was "
-                "injected"
-            )
+            else ("policy documented only; current evidence is present and no outage was injected")
         ),
     }
 
@@ -2580,9 +2519,7 @@ def _validate_scenario_bundle(payload: Any) -> None:
             or set(provenance) != required_provenance
             or any(not isinstance(value, str) or not value.strip() for value in provenance.values())
         ):
-            raise ValueError(
-                f"{scenario_id} needs explicit provenance for every assumption"
-            )
+            raise ValueError(f"{scenario_id} needs explicit provenance for every assumption")
         recovery = scenario.get("recovery_path")
         if not isinstance(recovery, list):
             raise ValueError(f"{scenario_id} recovery path must be a list")
@@ -2647,9 +2584,7 @@ def _validate_fixed_return_assumptions(
         if value < -1.0 or value > 0.0:
             raise ValueError(f"{scenario_id} {field} must be between -1 and 0")
     if selected_return > other_return + _EPSILON:
-        raise ValueError(
-            f"{scenario_id} selected_return must be no greater than other_return"
-        )
+        raise ValueError(f"{scenario_id} selected_return must be no greater than other_return")
     _validate_liquidity_assumptions(scenario_id, assumptions)
 
 
@@ -2676,9 +2611,7 @@ def _validate_volatility_assumptions(
         f"{scenario_id} constant_correlation_assumption",
     )
     if correlation < 0 or correlation >= 1:
-        raise ValueError(
-            f"{scenario_id} constant correlation assumption must be in [0, 1)"
-        )
+        raise ValueError(f"{scenario_id} constant correlation assumption must be in [0, 1)")
     horizon = assumptions.get("horizon_sessions")
     if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
         raise ValueError(f"{scenario_id} horizon sessions must be positive")

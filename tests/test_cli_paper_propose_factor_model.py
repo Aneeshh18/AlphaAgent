@@ -42,9 +42,7 @@ def test_qvml_selecting_computer_overwrites_qv_fields_from_qvml(monkeypatch) -> 
             _row("BBB", qv=10.0, qvml=95.0, qv_rank=3, qvml_rank=1),
         ]
 
-    monkeypatch.setattr(
-        "aios.factors.composite.compute_composite", fake_compute_composite
-    )
+    monkeypatch.setattr("aios.factors.composite.compute_composite", fake_compute_composite)
 
     rows = cli._qvml_selecting_composite_computer(
         ["AAA", "BBB"], "2026-08-07", store=object(), include_market_factors=False
@@ -64,9 +62,7 @@ def test_factor_model_override_note_is_write_once(tmp_path) -> None:
     proposal_path = tmp_path / "us-qv-2026-08-07.json"
     proposal_path.write_text("{}")
 
-    note_path = cli._write_factor_model_override_note(
-        proposal_path, factor_model="qvml"
-    )
+    note_path = cli._write_factor_model_override_note(proposal_path, factor_model="qvml")
 
     assert note_path.name == "us-qv-2026-08-07.json.factor_model_override.json"
     payload = json.loads(note_path.read_text())
@@ -81,9 +77,7 @@ def test_factor_model_override_note_is_write_once(tmp_path) -> None:
 def test_paper_propose_rejects_an_unsupported_factor_model() -> None:
     from typer.testing import CliRunner
 
-    result = CliRunner().invoke(
-        cli.app, ["paper-propose", "--factor-model", "not-a-real-model"]
-    )
+    result = CliRunner().invoke(cli.app, ["paper-propose", "--factor-model", "not-a-real-model"])
     assert result.exit_code == 1
     assert "unsupported factor model" in result.output.lower()
 
@@ -154,9 +148,7 @@ def _invoke_paper_propose(tmp_path, monkeypatch, *, extra_args: list[str]) -> tu
     return result, captured, notes_written
 
 
-def test_paper_propose_passes_the_qvml_computer_and_writes_the_note(
-    tmp_path, monkeypatch
-) -> None:
+def test_paper_propose_passes_the_qvml_computer_and_writes_the_note(tmp_path, monkeypatch) -> None:
     result, captured, notes_written = _invoke_paper_propose(
         tmp_path, monkeypatch, extra_args=["--factor-model", "qvml"]
     )
@@ -167,12 +159,8 @@ def test_paper_propose_passes_the_qvml_computer_and_writes_the_note(
     assert "not the certified QV baseline" in result.output
 
 
-def test_paper_propose_default_factor_model_uses_the_real_composite(
-    tmp_path, monkeypatch
-) -> None:
-    result, captured, notes_written = _invoke_paper_propose(
-        tmp_path, monkeypatch, extra_args=[]
-    )
+def test_paper_propose_default_factor_model_uses_the_real_composite(tmp_path, monkeypatch) -> None:
+    result, captured, notes_written = _invoke_paper_propose(tmp_path, monkeypatch, extra_args=[])
 
     assert result.exit_code == 0, result.output
     from aios.factors.composite import compute_composite

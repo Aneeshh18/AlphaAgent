@@ -95,6 +95,7 @@ import platform
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import nullcontext, redirect_stdout, suppress
 from datetime import UTC, date, datetime
 from functools import wraps
@@ -579,6 +580,16 @@ def health(
             ),
         ),
     ] = True,
+    research_only: Annotated[
+        bool,
+        typer.Option(
+            "--research-only",
+            help=(
+                "Gate the exit status on research readiness while still reporting "
+                "and recording forward-policy blockers."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Show whether normal research and paper monitoring are safe to open."""
     from aios.forward import DEFAULT_FORWARD_RELATIVE_PATH, assess_forward_trial
@@ -771,7 +782,7 @@ def health(
         )
     else:
         console.print("[bold red]BLOCKED — do not create or record a paper proposal.[/bold red]")
-    if strict and not healthy:
+    if strict and (not research_healthy or (forward_blocked and not research_only)):
         raise typer.Exit(code=1)
 
 
@@ -1295,14 +1306,20 @@ def prepare_universe_change(
         str,
         typer.Option(help="Expected official effective date, YYYY-MM-DD."),
     ] = "2026-08-05",
-) -> None:
-    """Stage FERG evidence, drill recovery, and publish one immutable plan."""
-    from aios.universe_change_activation import prepare_sp500_constituent_activation
-
-    release_url = (
+    release_url: Annotated[
+        str,
+        typer.Option(
+            "--release-url",
+            help="Official S&P DJI press release URL that announced this event.",
+        ),
+    ] = (
         "https://press.spglobal.com/2026-07-31-Ferguson-Enterprises-"
         "Set-to-Join-S-P-500-and-ADI-Global-Distribution-to-Join-S-P-SmallCap-600"
-    )
+    ),
+) -> None:
+    """Stage reviewed constituent-event evidence, drill recovery, and publish one immutable plan."""
+    from aios.universe_change_activation import prepare_sp500_constituent_activation
+
     try:
         expected = date.fromisoformat(effective_date)
         result = prepare_sp500_constituent_activation(
@@ -2704,6 +2721,7 @@ def companyfacts_v4_plan(
     ] = False,
 ) -> None:
     """Review the immutable v3-to-v4 revenue-policy delta without mutation."""
+    from aios.canonical import json_safe
     from aios.companyfacts_v4_activation import (
         persist_companyfacts_v4_plan,
         preview_companyfacts_v4_replay,
@@ -2755,7 +2773,7 @@ def companyfacts_v4_plan(
         },
     }
     if json_output:
-        console.print_json(json.dumps(result, sort_keys=True))
+        console.print_json(json.dumps(json_safe(result), sort_keys=True))
         return
     console.rule("[bold]Company Facts v4 revenue-policy review[/bold]")
     console.print(f"Plan SHA-256: {review.plan_sha256}")
@@ -4559,6 +4577,42 @@ def forward_rollover_preview(
     )
 
 
+def _require_forward_restart_preflight(
+    snapshot: Any,
+    operations_evidence: Mapping[str, Any],
+) -> None:
+    """Require every gate except the drift incident this command repairs."""
+    if not snapshot.research.available:
+        raise ValueError(
+            "operator preflight does not permit a prospective restart: "
+            f"{snapshot.research.label}: {snapshot.research.detail}"
+        )
+    if snapshot.operations.available:
+        return
+
+    allowed = {
+        str(row.get("incident_id"))
+        for row in operations_evidence.get("incidents", ())
+        if isinstance(row, Mapping)
+        and row.get("code") == "forward_policy_drift"
+        and row.get("operationally_blocking") is True
+        and row.get("state") != "resolved"
+        and row.get("incident_id")
+    }
+    blockers = set(snapshot.operations.blockers)
+    remaining = blockers - allowed
+    if not blockers or remaining:
+        ordered = sorted(remaining or {"operations_capability_unavailable"})
+        visible = ", ".join(ordered[:10])
+        if len(ordered) > 10:
+            visible += f" (+{len(ordered) - 10} more)"
+        raise ValueError(
+            "operator preflight does not permit a prospective restart: "
+            f"{snapshot.operations.label}: {snapshot.operations.detail}; "
+            f"remaining blockers: {visible}"
+        )
+
+
 @app.command("forward-restart")
 @_exclusive_project_operation("forward-restart")
 def forward_restart(
@@ -4595,6 +4649,8 @@ def forward_restart(
 ) -> None:
     """Create a new paper baseline and atomically replace a drifted trial."""
     from aios.forward import assess_forward_trial, replace_drifted_forward_trial
+    from aios.operator_evidence import load_operations_evidence_read_only
+    from aios.operator_preflight import assess_operator_preflight
     from aios.paper import (
         create_paper_proposal,
         default_proposal_path,
@@ -4611,6 +4667,18 @@ def forward_restart(
     trial_path = _project_path(trial)
     created_proposal: Path | None = None
     try:
+        operations_path = settings.operations_db_path
+        if not operations_path.is_absolute():
+            operations_path = settings.project_root / operations_path
+
+        def require_restart_preflight() -> None:
+            operations_evidence = load_operations_evidence_read_only(operations_path)
+            _require_forward_restart_preflight(
+                assess_operator_preflight(operations_evidence=operations_evidence),
+                operations_evidence,
+            )
+
+        require_restart_preflight()
         with store_scope(read_only=True) as store:
             status = assess_forward_trial(
                 settings.project_root,
@@ -4639,6 +4707,7 @@ def forward_restart(
                 top_n=top_n,
             )
             created_proposal = proposal.path
+            require_restart_preflight()
             replacement = replace_drifted_forward_trial(
                 settings.project_root,
                 trial_path,
@@ -7858,6 +7927,50 @@ def quarantine_invalid_fundamentals() -> None:
     console.print(
         f"[green]Quarantined {moved} impossible fundamental rows; "
         "the source evidence remains in fundamentals_quarantine.[/green]"
+    )
+
+
+@app.command("quarantine-fundamental-row")
+@_exclusive_project_operation("quarantine-fundamental-row")
+def quarantine_fundamental_row(
+    ticker: Annotated[str, typer.Option(help="Market ticker of the row to quarantine.")],
+    period_end: Annotated[
+        str, typer.Option("--period-end", help="Exact fiscal period end, YYYY-MM-DD.")
+    ],
+    as_of_date: Annotated[
+        str,
+        typer.Option(
+            "--as-of-date",
+            help="Exact PIT knowable date (the row's as_of_date key), YYYY-MM-DD.",
+        ),
+    ],
+    metric: Annotated[str, typer.Option(help="Fundamentals metric name, e.g. shares_out.")],
+    reason: Annotated[
+        str,
+        typer.Option(help="Required evidence-based reason; cite the reviewed anomaly case."),
+    ],
+) -> None:
+    """Move one exact, operator-reviewed bad fundamentals row into quarantine.
+
+    Targets the table's own primary key (ticker, period_end, as_of_date,
+    metric) only; it never deletes by threshold or heuristic. Use this after
+    an anomaly case review confirms a specific stored value is wrong (for
+    example, an issuer's own SEC filing carries an internally implausible
+    figure) so live PIT reads and factor computations stop seeing it, while
+    the source evidence is preserved in fundamentals_quarantine and
+    fundamental_versions.
+    """
+    try:
+        moved = get_store().quarantine_fundamental_rows(
+            [(ticker, date.fromisoformat(period_end), date.fromisoformat(as_of_date), metric)],
+            reason=reason,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Fundamentals quarantine refused:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(
+        f"[green]Quarantined {moved} fundamentals row(s) for {ticker.upper()}[/green]; "
+        "the source evidence remains in fundamentals_quarantine."
     )
 
 

@@ -32,7 +32,8 @@ def test_paper_monitor_uses_the_latest_registered_custom_proposal_path(
     account_path = tmp_path / "data" / "paper" / "us_qv_sandbox.json"
     trial_path = tmp_path / "data" / "paper" / "us_qv_forward_trial.json"
     custom_path = tmp_path / "data" / "paper" / "proposals" / "custom-plan.json"
-    for path in (account_path, trial_path, custom_path):
+    policy_path = tmp_path / "src" / "aios" / "paper.py"
+    for path in (account_path, trial_path, custom_path, policy_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
 
@@ -51,6 +52,7 @@ def test_paper_monitor_uses_the_latest_registered_custom_proposal_path(
     )
     trial = SimpleNamespace(
         payload={
+            "policy_files": {"src/aios/paper.py": _sha256(policy_path)},
             "proposals": [
                 {
                     "proposal_id": "proposal-custom",
@@ -59,7 +61,7 @@ def test_paper_monitor_uses_the_latest_registered_custom_proposal_path(
                     "path": "data/paper/proposals/custom-plan.json",
                     "payload_sha256": "b" * 64,
                 }
-            ]
+            ],
         },
         payload_sha256="c" * 64,
     )
@@ -101,6 +103,58 @@ def test_paper_monitor_uses_the_latest_registered_custom_proposal_path(
     assert result["proposal"]["proposal_id"] == "proposal-custom"
     assert result["proposal"]["registered_in_forward"] is True
     assert result["forward"]["ready"] is True
+
+
+def test_paper_monitor_reports_the_changed_frozen_policy_file(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    account_path = tmp_path / "data" / "paper" / "us_qv_sandbox.json"
+    trial_path = tmp_path / "data" / "paper" / "us_qv_forward_trial.json"
+    policy_path = tmp_path / "src" / "aios" / "paper.py"
+    for path in (account_path, trial_path, policy_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    account = SimpleNamespace(
+        path=account_path,
+        payload={"executions": []},
+        payload_sha256="a" * 64,
+    )
+    trial = SimpleNamespace(
+        payload={
+            "policy_files": {"src/aios/paper.py": "0" * 64},
+            "proposals": [],
+        },
+        payload_sha256="c" * 64,
+    )
+    monkeypatch.setattr(
+        operator_evidence,
+        "read_paper_document",
+        lambda path, **kwargs: account,
+    )
+    monkeypatch.setattr(
+        operator_evidence,
+        "paper_account_summary",
+        lambda path, store: {"equity": 100_000.0, "holdings": []},
+    )
+    monkeypatch.setattr(operator_evidence, "read_forward_trial", lambda path: trial)
+    monkeypatch.setattr(
+        operator_evidence,
+        "assess_forward_trial",
+        lambda *args: SimpleNamespace(
+            ready=False,
+            policy_unchanged=False,
+            trial_id="drifted",
+            registered_proposals=0,
+            issues=("frozen policy files changed",),
+        ),
+    )
+
+    result = load_paper_monitor_evidence(tmp_path, object())
+
+    assert result["forward"]["ready"] is False
+    assert result["forward"]["changed_policy_files"] == ["src/aios/paper.py"]
 
 
 def test_operations_loader_is_read_only_and_preserves_database_identity(tmp_path) -> None:
@@ -161,9 +215,7 @@ def test_operations_loader_is_read_only_and_preserves_database_identity(tmp_path
                     severity="high",
                     confidence="high",
                     title="Issuer fundamentals need review",
-                    summary=(
-                        "No accepted facts were available at the reviewed boundary."
-                    ),
+                    summary=("No accepted facts were available at the reviewed boundary."),
                     old_value={"minimum_accepted_fact_count": 1},
                     new_value={"accepted_fact_count": 0},
                     evidence={"snapshot_ids": ["snapshot-1"]},
@@ -215,9 +267,7 @@ def test_operations_loader_is_read_only_and_preserves_database_identity(tmp_path
     assert first["notification_route"]["route_id"] == route.route_id
     assert first["notification_route"]["state"] == "enabled"
     assert first["anomaly_cases"][0]["case_id"] == anomaly_case.case_id
-    assert first["anomaly_cases"][0]["suggested_checks"] == [
-        "Inspect the exact SEC response."
-    ]
+    assert first["anomaly_cases"][0]["suggested_checks"] == ["Inspect the exact SEC response."]
     assert first["anomaly_case_summary"] == {
         "open": 1,
         "acknowledged": 0,
@@ -226,21 +276,17 @@ def test_operations_loader_is_read_only_and_preserves_database_identity(tmp_path
         "unresolved": 1,
         "critical_unresolved": 0,
         "high_unresolved": 1,
+        "blocking_unresolved": 1,
+        "critical_blocking_unresolved": 0,
         "total": 1,
         "affected_subjects": 1,
     }
     assert first["latest_anomaly_scan"]["scan_id"] == "scan-review-1"
     assert len(first["latest_anomaly_scan"]["payload_sha256"]) == 64
-    assert first["latest_anomaly_scan"]["source_boundary_at"] == (
-        "2026-07-29T10:00:00Z"
-    )
-    assert first["latest_anomaly_scan"]["recorded_at"] == (
-        "2026-07-29T10:05:00Z"
-    )
+    assert first["latest_anomaly_scan"]["source_boundary_at"] == ("2026-07-29T10:00:00Z")
+    assert first["latest_anomaly_scan"]["recorded_at"] == ("2026-07-29T10:05:00Z")
     assert first["latest_anomaly_scan"]["recorded_sequence"] == 1
-    assert first["latest_anomaly_scan"]["observed_fingerprints"] == [
-        anomaly_fingerprint
-    ]
+    assert first["latest_anomaly_scan"]["observed_fingerprints"] == [anomaly_fingerprint]
 
 
 def test_operations_loader_fails_closed_when_ledger_changes_during_read(
@@ -308,7 +354,7 @@ def test_paper_monitor_rejects_registered_path_outside_project(
                 ]
             },
             payload_sha256="c" * 64,
-        )
+        ),
     )
 
     result = load_paper_monitor_evidence(tmp_path, object())
@@ -339,7 +385,8 @@ def test_paper_monitor_fails_closed_on_ambiguous_latest_registration(
         tmp_path / "data" / "paper" / "proposals" / f"proposal-{suffix}.json"
         for suffix in ("a", "b")
     ]
-    for path in (account_path, trial_path, *proposal_paths):
+    policy_path = tmp_path / "src" / "aios" / "paper.py"
+    for path in (account_path, trial_path, policy_path, *proposal_paths):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
 
@@ -350,6 +397,7 @@ def test_paper_monitor_fails_closed_on_ambiguous_latest_registration(
     )
     trial = SimpleNamespace(
         payload={
+            "policy_files": {"src/aios/paper.py": _sha256(policy_path)},
             "proposals": [
                 {
                     "proposal_id": f"proposal-{index}",
@@ -358,7 +406,7 @@ def test_paper_monitor_fails_closed_on_ambiguous_latest_registration(
                     "payload_sha256": str(index) * 64,
                 }
                 for index, path in enumerate(proposal_paths, start=1)
-            ]
+            ],
         },
         payload_sha256="c" * 64,
     )
@@ -449,15 +497,13 @@ def test_operations_loader_refuses_uncheckpointed_wal_without_changes(tmp_path) 
     wal = tmp_path / "operations.sqlite3-wal"
     wal.write_bytes(b"pending")
     before = {
-        child.name: (child.stat().st_mtime_ns, child.read_bytes())
-        for child in tmp_path.iterdir()
+        child.name: (child.stat().st_mtime_ns, child.read_bytes()) for child in tmp_path.iterdir()
     }
 
     result = load_operations_evidence_read_only(path)
 
     after = {
-        child.name: (child.stat().st_mtime_ns, child.read_bytes())
-        for child in tmp_path.iterdir()
+        child.name: (child.stat().st_mtime_ns, child.read_bytes()) for child in tmp_path.iterdir()
     }
     assert result["incidents"] == []
     assert "uncheckpointed WAL" in result["error"]
@@ -470,9 +516,7 @@ def test_operations_loader_rejects_missing_resolution_guard_without_changes(
     path = tmp_path / "operations.sqlite3"
     AlertStore(path)
     with sqlite3.connect(path) as connection:
-        connection.execute(
-            "DROP TRIGGER incident_events_resolution_proof_required"
-        )
+        connection.execute("DROP TRIGGER incident_events_resolution_proof_required")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     before = (path.stat().st_mtime_ns, path.read_bytes())
 
@@ -514,9 +558,9 @@ def test_operations_loader_prioritizes_critical_cases_before_page_limit(
             suggested_checks=("Inspect the exact source evidence.",),
         )
 
-    observations = tuple(
-        observation(index, severity="low") for index in range(100)
-    ) + (observation(100, severity="critical"),)
+    observations = tuple(observation(index, severity="low") for index in range(100)) + (
+        observation(100, severity="critical"),
+    )
     cases = store.record_anomaly_scan(
         AnomalyScan(
             scan_id="scan-priority",

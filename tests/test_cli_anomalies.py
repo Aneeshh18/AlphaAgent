@@ -169,9 +169,7 @@ def test_anomaly_scan_defaults_to_certified_close_and_preview_is_non_mutating(
     monkeypatch.setattr(
         maintenance_module,
         "project_maintenance_lock",
-        lambda *_args, **_kwargs: pytest.fail(
-            "preview must not acquire the mutation lease"
-        ),
+        lambda *_args, **_kwargs: pytest.fail("preview must not acquire the mutation lease"),
     )
 
     result = CliRunner().invoke(cli.app, ["anomaly-scan", "--preview", "--json"])
@@ -252,16 +250,12 @@ def test_anomaly_scan_json_failure_is_structured_and_fail_closed(
     monkeypatch.setattr(
         anomalies_module,
         "scan_sec_fundamental_coverage",
-        lambda **_kwargs: (_ for _ in ()).throw(
-            ValueError("exact SEC evidence is unavailable")
-        ),
+        lambda **_kwargs: (_ for _ in ()).throw(ValueError("exact SEC evidence is unavailable")),
     )
     monkeypatch.setattr(
         alerts_module,
         "get_alert_store",
-        lambda *_args, **_kwargs: pytest.fail(
-            "a failed scan must not open the operations ledger"
-        ),
+        lambda *_args, **_kwargs: pytest.fail("a failed scan must not open the operations ledger"),
     )
 
     result = CliRunner().invoke(
@@ -464,9 +458,7 @@ def test_anomaly_acceptance_check_is_read_only_and_emits_contract(
             {"expected_evidence_sha256": "c" * 64},
         ),
     ]
-    assert json.loads(result.output)["contract_id"] == (
-        "sec-pre-periodic-issuer.v1"
-    )
+    assert json.loads(result.output)["contract_id"] == ("sec-pre-periodic-issuer.v1")
 
 
 def test_anomaly_deferred_resolution_forwards_future_review_date(monkeypatch) -> None:
@@ -597,16 +589,12 @@ def _multi_scan(rule_id: str) -> AnomalyScan:
 
 
 def test_anomaly_scan_rejects_an_unknown_rule(isolated_scan) -> None:
-    result = CliRunner().invoke(
-        cli.app, ["anomaly-scan", "--rule", "not_a_real_rule", "--preview"]
-    )
+    result = CliRunner().invoke(cli.app, ["anomaly-scan", "--rule", "not_a_real_rule", "--preview"])
     assert result.exit_code == 1
     assert "unknown anomaly rule" in result.output.lower()
 
 
-def test_anomaly_scan_multi_rule_preview_runs_selected_rules(
-    isolated_scan, monkeypatch
-) -> None:
+def test_anomaly_scan_multi_rule_preview_runs_selected_rules(isolated_scan, monkeypatch) -> None:
     _, _, _ = isolated_scan
     calls: list[tuple[str, ...]] = []
 
@@ -648,9 +636,7 @@ def test_anomaly_scan_multi_rule_preview_runs_selected_rules(
     _assert_no_action_shortcut(result.output)
 
 
-def test_anomaly_scan_all_rules_expands_to_the_full_registry(
-    isolated_scan, monkeypatch
-) -> None:
+def test_anomaly_scan_all_rules_expands_to_the_full_registry(isolated_scan, monkeypatch) -> None:
     calls: list[tuple[str, ...]] = []
 
     def fake_run_detectors(*, rules, **_kwargs):
@@ -663,9 +649,7 @@ def test_anomaly_scan_all_rules_expands_to_the_full_registry(
         "measure_universe_factor_percentiles",
         lambda **_k: {"as_of": "2026-08-07", "factor_model": "qv", "scores": {}},
     )
-    monkeypatch.setattr(
-        anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None
-    )
+    monkeypatch.setattr(anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None)
 
     result = CliRunner().invoke(
         cli.app,
@@ -705,12 +689,8 @@ def test_anomaly_scan_multi_rule_records_and_persists_factor_baseline(
         }
 
     monkeypatch.setattr(anomalies_module, "run_detectors", fake_run_detectors)
-    monkeypatch.setattr(
-        anomalies_module, "measure_universe_factor_percentiles", fake_measure
-    )
-    monkeypatch.setattr(
-        anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None
-    )
+    monkeypatch.setattr(anomalies_module, "measure_universe_factor_percentiles", fake_measure)
+    monkeypatch.setattr(anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None)
     monkeypatch.setattr(
         anomalies_module,
         "record_factor_percentile_baseline",
@@ -751,9 +731,7 @@ def test_anomaly_scan_multi_rule_does_not_persist_baseline_on_preview(
         "measure_universe_factor_percentiles",
         lambda **_k: {"as_of": "2026-08-07", "factor_model": "qv", "scores": {}},
     )
-    monkeypatch.setattr(
-        anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None
-    )
+    monkeypatch.setattr(anomalies_module, "latest_factor_percentile_baseline", lambda **_k: None)
     monkeypatch.setattr(
         anomalies_module,
         "record_factor_percentile_baseline",

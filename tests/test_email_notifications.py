@@ -319,12 +319,15 @@ def test_schema_v3_route_migration_preserves_state_and_quarantines_old_rows(
     preserved = migrated.get_notification(legacy_message.notification_id)
     assert preserved.state == "pending"
     assert preserved.route_activation_id is None
-    assert migrated.claim_notifications(
-        EMAIL_CHANNEL_NAME,
-        route_alias=EMAIL_ROUTE_ALIAS,
-        config_fingerprint=FINGERPRINT,
-        now=BASE_TIME + timedelta(minutes=2),
-    ) == []
+    assert (
+        migrated.claim_notifications(
+            EMAIL_CHANNEL_NAME,
+            route_alias=EMAIL_ROUTE_ALIAS,
+            config_fingerprint=FINGERPRINT,
+            now=BASE_TIME + timedelta(minutes=2),
+        )
+        == []
+    )
 
 
 def test_route_activation_never_releases_history_and_orders_recovery(tmp_path) -> None:
@@ -448,9 +451,7 @@ def test_route_reconfiguration_quarantines_old_activation_and_claim_is_atomic(
         config_fingerprint=second_fingerprint,
         now=BASE_TIME + timedelta(minutes=3),
     )
-    assert [claim.message.notification_id for claim in claims] == [
-        current_message.notification_id
-    ]
+    assert [claim.message.notification_id for claim in claims] == [current_message.notification_id]
 
 
 def test_disabled_email_test_bypass_requires_exact_reviewed_message(tmp_path) -> None:
@@ -630,9 +631,7 @@ def test_email_cli_requires_receipt_test_before_future_route_enable(
             target_store,
             AcceptedEmail(),
             notification_id=notification_id,
-            config_fingerprint=(
-                config_value.fingerprint if require_enabled_route else None
-            ),
+            config_fingerprint=(config_value.fingerprint if require_enabled_route else None),
             test_config_fingerprint=(
                 config_value.fingerprint if not require_enabled_route else None
             ),
