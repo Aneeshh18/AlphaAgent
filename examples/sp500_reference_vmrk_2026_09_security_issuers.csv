@@ -1,0 +1,2 @@
+security_id,issuer_id,effective_start,effective_end,verified_date,source
+aios:bounded:sp500:vmrk,aios:issuer:sec:0000906107,2026-08-18,2026-08-20,2026-09-16,https://data.sec.gov/submissions/CIK0000906107.json

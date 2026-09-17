@@ -665,6 +665,23 @@ def test_change_parser_scopes_multi_index_table_and_accepts_abbreviated_date() -
     ]
 
 
+def test_change_parser_accepts_the_real_spglobal_sept_abbreviation() -> None:
+    # S&P DJI's own press releases use the 4-letter "Sept" abbreviation (e.g.
+    # the 2026-09-04 Bloom Energy/Illumina/Everpure release), not just the
+    # 3-letter "Sep" this parser originally only recognized. A real release
+    # using "Sept" previously raised "no unique effective date" for every
+    # row, silently blocking the daily cycle instead of classifying a
+    # strictly-future change as non-blocking.
+    payload = _change_detail_html(effective_date="Sept 21, 2026")
+
+    changes = parse_sp500_constituent_changes(payload)
+
+    assert [change.effective_date.isoformat() for change in changes] == [
+        "2026-09-21",
+        "2026-09-21",
+    ]
+
+
 def test_change_parser_rejects_action_row_without_named_sp_index() -> None:
     payload = b"""
     <table>

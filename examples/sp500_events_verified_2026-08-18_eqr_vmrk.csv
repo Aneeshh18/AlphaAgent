@@ -1,0 +1,3 @@
+universe_id,index_name,ticker,effective_date,action,known_date,source,source_kind
+sp500,S&P 500,EQR,2026-08-18,Deletion,2026-08-17,https://www.sec.gov/Archives/edgar/data/0000906107/000119312526385969/vmrk-ex99_1.htm,issuer_announcement
+sp500,S&P 500,VMRK,2026-08-18,Addition,2026-08-17,https://www.sec.gov/Archives/edgar/data/0000906107/000119312526385969/vmrk-ex99_1.htm,issuer_announcement

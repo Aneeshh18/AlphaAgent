@@ -440,7 +440,7 @@ def parse_sp500_constituent_changes(payload: bytes) -> list[ConstituentChange]:
             for cell in cells
             if re.fullmatch(
                 r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|"
-                r"Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|"
+                r"Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|"
                 r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) \d{1,2}, \d{4}",
                 cell,
             )
@@ -448,9 +448,13 @@ def parse_sp500_constituent_changes(payload: bytes) -> list[ConstituentChange]:
         if len(date_cells) != 1:
             raise ValueError("S&P 500 change table row has no unique effective date")
         effective_date = None
+        # strptime's %b only accepts the 3-letter "Sep", but S&P DJI's own
+        # releases use the 4-letter "Sept" abbreviation; the word-boundary
+        # substitution normalizes only the standalone token, never "September".
+        normalized_date_cell = re.sub(r"\bSept\b", "Sep", date_cells[0])
         for date_format in ("%B %d, %Y", "%b %d, %Y"):
             try:
-                effective_date = datetime.strptime(date_cells[0], date_format).date()
+                effective_date = datetime.strptime(normalized_date_cell, date_format).date()
                 break
             except ValueError:
                 continue

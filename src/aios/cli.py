@@ -4637,7 +4637,7 @@ def forward_restart(
     ] = None,
     top_n: Annotated[
         int,
-        typer.Option("--top-n", min=10, max=20, help="Number of simulated holdings."),
+        typer.Option("--top-n", min=10, max=30, help="Number of simulated holdings."),
     ] = 10,
     confirm_restart: Annotated[
         bool,
@@ -4814,7 +4814,7 @@ def paper_propose(
     ] = None,
     top_n: Annotated[
         int,
-        typer.Option("--top-n", min=10, max=20, help="Number of simulated holdings."),
+        typer.Option("--top-n", min=10, max=30, help="Number of simulated holdings."),
     ] = 10,
     factor_model: Annotated[
         str,
@@ -5398,7 +5398,7 @@ def autopilot(
     ] = Path("data/paper/us_qv_forward_trial.json"),
     top_n: Annotated[
         int,
-        typer.Option("--top-n", min=10, max=20, help="Number of simulated holdings."),
+        typer.Option("--top-n", min=10, max=30, help="Number of simulated holdings."),
     ] = 10,
     confirm_simulated: Annotated[
         bool,

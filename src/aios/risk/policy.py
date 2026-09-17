@@ -22,7 +22,7 @@ class PortfolioRiskPolicy:
     """Conservative defaults for a diversified, long-only paper portfolio."""
 
     minimum_positions: int = 10
-    maximum_positions: int = 20
+    maximum_positions: int = 30
     maximum_position_weight: float = 0.10
     maximum_sector_weight: float = 0.25
     maximum_gross_exposure: float = 1.0
