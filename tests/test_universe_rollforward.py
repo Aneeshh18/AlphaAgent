@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from aios.ingest.http_client import RawSnapshotContext
 from aios.raw_snapshots import canonical_request_fingerprint, capture_raw_snapshot
@@ -14,9 +14,11 @@ from aios.universe_rollforward import (
     _accepted_activation_component_divergence,
     _canonical_list_sha256,
     _set_sha256,
+    applied_constituent_change_keys,
     parse_component_snapshot,
     parse_press_archive,
     parse_sp500_constituent_changes,
+    pending_constituent_release_urls,
     roll_forward_sp500_coverage,
 )
 
@@ -739,6 +741,40 @@ def test_percent_encoded_official_release_source_is_not_reopened(
         store.close()
 
 
+def test_bounded_catch_up_certifies_only_through_the_requested_close(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setattr("aios.universe_rollforward.MINIMUM_MEMBERS", 2)
+    monkeypatch.setattr("aios.universe_rollforward.MAXIMUM_MEMBERS", 3)
+    now = datetime(2026, 7, 24, 0, 0, tzinfo=UTC)
+    store = Store(tmp_path / "catch-up.duckdb")
+    try:
+        _seed_bounded_references(store)
+        result = roll_forward_sp500_coverage(
+            store=store,
+            now=now,
+            project_root=tmp_path,
+            through=date(2026, 7, 22),
+            fetch_bytes=_archiving_fetcher(
+                {
+                    OFFICIAL_ARCHIVE_URL: _press_html(
+                        "S&P Global publishes an unrelated market study"
+                    ),
+                    COMPONENT_SNAPSHOT_URL: _component_csv(),
+                },
+                now=now,
+            ),
+        )
+
+        assert result.status == "extended"
+        assert result.requested_coverage_through == "2026-07-22"
+        assert len(store.universe_membership_on("sp500", "2026-07-22")) == 2
+        assert store.universe_membership_on("sp500", "2026-07-23") == []
+    finally:
+        store.close()
+
+
 def test_no_change_attestation_extends_every_reference_window_atomically(
     monkeypatch,
     tmp_path,
@@ -921,3 +957,54 @@ def test_change_blocks_when_effective_on_requested_close(monkeypatch, tmp_path) 
         assert store.universe_membership_on("sp500", "2026-07-23") == []
     finally:
         store.close()
+
+
+class _PayloadStore:
+    def __init__(self, payloads: list[dict]) -> None:
+        self._payloads = payloads
+
+    def query(self, sql: str, params: tuple = ()) -> list[dict]:
+        return [{"activation_payload_json": json.dumps(payload)} for payload in self._payloads]
+
+
+def _receipt_payload(*, rows: list[tuple[str, str, str]], deferred=(), url="https://x/y") -> dict:
+    return {
+        "official_release_url": url,
+        "change_rows": [
+            {"ticker": ticker, "action": action, "effective_date": day}
+            for ticker, action, day in rows
+        ],
+        "deferred_changes": [
+            {"ticker": ticker, "action": action, "effective_date": day}
+            for ticker, action, day in deferred
+        ],
+    }
+
+
+def test_applied_change_keys_collect_every_accepted_receipt_row() -> None:
+    store = _PayloadStore(
+        [
+            _receipt_payload(rows=[("VYLR", "addition", "2026-10-01")]),
+            _receipt_payload(rows=[("TWLO", "addition", "2026-10-06")]),
+        ]
+    )
+    assert applied_constituent_change_keys(store, "sp500") == {
+        ("VYLR", "addition", "2026-10-01"),
+        ("TWLO", "addition", "2026-10-06"),
+    }
+
+
+def test_release_stays_pending_until_every_deferred_row_is_applied() -> None:
+    first = _receipt_payload(
+        rows=[("VYLR", "addition", "2026-10-01")],
+        deferred=[("TWLO", "addition", "2026-10-06"), ("CTVA", "deletion", "2026-10-06")],
+        url="https://press.spglobal.com/oct-1",
+    )
+    assert pending_constituent_release_urls(_PayloadStore([first]), "sp500") == {
+        "https://press.spglobal.com/oct-1"
+    }
+    second = _receipt_payload(
+        rows=[("TWLO", "addition", "2026-10-06"), ("CTVA", "deletion", "2026-10-06")],
+        url="https://press.spglobal.com/oct-1",
+    )
+    assert pending_constituent_release_urls(_PayloadStore([first, second]), "sp500") == set()

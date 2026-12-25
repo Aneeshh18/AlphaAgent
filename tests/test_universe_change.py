@@ -361,6 +361,7 @@ def _create_plan_case(
     now: datetime | None = None,
     component_payload: bytes | None = None,
     include_future_detail: bool = False,
+    detail_html: bytes | None = None,
 ) -> tuple[Path, dict]:
     database = root / "data/aios.duckdb"
     store = Store(database)
@@ -382,7 +383,7 @@ def _create_plan_case(
                 release_date=release_date,
                 future_release_url=future_release_url,
             ),
-            release_url: _change_detail_html(effective_date=effective_date),
+            release_url: detail_html or _change_detail_html(effective_date=effective_date),
             COMPONENT_SNAPSHOT_URL: (component_payload or _post_event_components()),
         }
         if future_release_url is not None:
@@ -709,12 +710,57 @@ def test_universe_change_plan_accepts_bounded_unchanged_pre_event_gap(
     assert plan.requested_coverage_through == "2026-08-06"
 
 
+def _partially_due_release_html() -> bytes:
+    return b"""
+    <html><body><table>
+      <tr><th>Effective Date</th><th>Index Name</th><th>Action</th>
+          <th>Company Name</th><th>Ticker</th></tr>
+      <tr><td>July 23, 2026</td><td>S&amp;P 500</td><td>Addition</td>
+          <td>Ferguson Enterprises Inc.</td><td>FERG</td></tr>
+      <tr><td>July 23, 2026</td><td>S&amp;P 500</td><td>Deletion</td>
+          <td>Beta Incorporated</td><td>BBB</td></tr>
+      <tr><td>July 30, 2026</td><td>S&amp;P 500</td><td>Addition</td>
+          <td>Gamma Incorporated</td><td>GAM</td></tr>
+      <tr><td>July 30, 2026</td><td>S&amp;P 500</td><td>Deletion</td>
+          <td>Alpha Incorporated</td><td>AAA</td></tr>
+    </table></body></html>
+    """
+
+
+def test_universe_change_plan_covers_only_rows_effective_by_the_coverage_date(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("aios.universe_rollforward.MINIMUM_MEMBERS", 2)
+    monkeypatch.setattr("aios.universe_rollforward.MAXIMUM_MEMBERS", 3)
+    database, arguments = _create_plan_case(tmp_path, detail_html=_partially_due_release_html())
+    read_only = Store(database, read_only=True)
+    try:
+        plan = build_universe_change_plan(store=read_only, **arguments)
+    finally:
+        read_only.close()
+
+    assert [(row["action"], row["ticker"]) for row in plan.payload["change_rows"]] == [
+        ("addition", "FERG"),
+        ("deletion", "BBB"),
+    ]
+    assert plan.payload["planned_after_member_tickers"] == ["AAA", "FERG"]
+    assert [
+        (row["action"], row["ticker"], row["effective_date"])
+        for row in plan.payload["deferred_changes"]
+    ] == [
+        ("addition", "GAM", "2026-07-30"),
+        ("deletion", "AAA", "2026-07-30"),
+    ]
+
+
 def test_universe_change_plan_rejects_stale_pre_event_gap(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.setattr("aios.universe_rollforward.MINIMUM_MEMBERS", 2)
     monkeypatch.setattr("aios.universe_rollforward.MAXIMUM_MEMBERS", 3)
+    monkeypatch.setattr("aios.universe_change.MAX_UNCOVERED_PRE_EVENT_SESSIONS", 5)
     database, arguments = _create_plan_case(
         tmp_path,
         prior="2026-07-27",

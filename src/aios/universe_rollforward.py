@@ -132,15 +132,25 @@ def roll_forward_sp500_coverage(
     now: datetime | None = None,
     project_root: Path | None = None,
     fetch_bytes: FetchBytes | None = None,
+    through: date | None = None,
 ) -> UniverseRollForwardResult:
-    """Extend unchanged S&P 500/reference coverage or stop for human review."""
+    """Extend unchanged S&P 500/reference coverage or stop for human review.
+
+    ``through`` bounds the requested coverage to an earlier reviewed close so a
+    stalled certification can catch up one dated event at a time instead of
+    always jumping to the newest close, which would skip over any earlier
+    unreviewed event. It can never reach beyond the newest completed session.
+    """
     db = store or get_store()
     checked_at = _aware_utc(now or datetime.now(UTC))
     root = Path(project_root).resolve() if project_root else None
     universe_id = "sp500"
     completed_new_york_date = latest_completed_us_equity_session(checked_at)
     prior, members = _bounded_coverage_boundary(db, universe_id)
-    target = latest_reviewed_market_close(db, today=completed_new_york_date)
+    target_ceiling = (
+        completed_new_york_date if through is None else min(completed_new_york_date, through)
+    )
+    target = latest_reviewed_market_close(db, today=target_ceiling)
     if target <= prior:
         accepted_component_divergence = _latest_accepted_component_divergence(
             db,
@@ -240,12 +250,17 @@ def roll_forward_sp500_coverage(
                 (universe_id,),
             )
         )
+        pending_urls = pending_constituent_release_urls(db, universe_id)
+        applied_keys = applied_constituent_change_keys(db, universe_id)
         candidates = [
             release
             for release in releases
             if release.release_date <= target
             and is_constituent_change_title(release.title)
-            and not _source_contains_release_url(reviewed_sources, release.url)
+            and (
+                release.url in pending_urls
+                or not _source_contains_release_url(reviewed_sources, release.url)
+            )
         ]
         blocking_candidates, future_changes, candidate_errors = _classify_candidate_release_timing(
             getter,
@@ -254,6 +269,7 @@ def roll_forward_sp500_coverage(
             candidates=candidates,
             target=target,
             project_root=root,
+            applied_keys=applied_keys,
         )
         mismatch_detail = {
             "missing_from_component_snapshot": missing_components[:100],
@@ -661,6 +677,7 @@ def _classify_candidate_release_timing(
     candidates: list[PressRelease],
     target: date,
     project_root: Path | None,
+    applied_keys: set[tuple[str, str, str]] | None = None,
 ) -> tuple[list[PressRelease], list[dict[str, object]], list[dict[str, str]]]:
     """Separate already-effective blockers from strictly future changes.
 
@@ -710,7 +727,13 @@ def _classify_candidate_release_timing(
                 }
             )
             continue
-        if all(change.effective_date > target for change in changes):
+        unapplied = [
+            change
+            for change in changes
+            if (change.ticker, change.action, change.effective_date.isoformat())
+            not in (applied_keys or set())
+        ]
+        if all(change.effective_date > target for change in unapplied):
             future.append(
                 {
                     **release.to_dict(),
@@ -720,6 +743,63 @@ def _classify_candidate_release_timing(
         else:
             blocking.append(release)
     return blocking, future, errors
+
+
+def applied_constituent_change_keys(store: Store, universe_id: str) -> set[tuple[str, str, str]]:
+    """(ticker, action, effective_date) of every change an accepted activation applied."""
+
+    keys: set[tuple[str, str, str]] = set()
+    for row in store.query(
+        """
+        SELECT activation_payload_json FROM universe_constituent_change_activations
+        WHERE universe_id = ? AND status = 'accepted'
+        """,
+        (universe_id,),
+    ):
+        try:
+            changes = json.loads(str(row["activation_payload_json"])).get("change_rows") or []
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        for change in changes:
+            if isinstance(change, dict):
+                keys.add(
+                    (
+                        str(change.get("ticker", "")).upper(),
+                        str(change.get("action", "")),
+                        str(change.get("effective_date", "")),
+                    )
+                )
+    return keys
+
+
+def pending_constituent_release_urls(store: Store, universe_id: str) -> set[str]:
+    """Releases an activation deliberately left partly unapplied (later-dated rows)."""
+
+    applied = applied_constituent_change_keys(store, universe_id)
+    pending: set[str] = set()
+    for row in store.query(
+        """
+        SELECT activation_payload_json FROM universe_constituent_change_activations
+        WHERE universe_id = ? AND status = 'accepted'
+        """,
+        (universe_id,),
+    ):
+        try:
+            payload = json.loads(str(row["activation_payload_json"]))
+        except json.JSONDecodeError:
+            continue
+        url = payload.get("official_release_url")
+        for change in payload.get("deferred_changes") or []:
+            if not isinstance(change, dict) or not isinstance(url, str):
+                continue
+            key = (
+                str(change.get("ticker", "")).upper(),
+                str(change.get("action", "")),
+                str(change.get("effective_date", "")),
+            )
+            if key not in applied:
+                pending.add(url)
+    return pending
 
 
 def _bounded_coverage_boundary(
@@ -1070,8 +1150,7 @@ def _accepted_activation_component_divergence(
             continue
         holdings_tickers = {ticker.upper() for ticker in holdings}
         if (
-            not additions
-            or len(additions) != len(deletions)
+            (not additions and not deletions)
             or not set(additions).issubset(holdings_tickers)
             or set(deletions) & holdings_tickers
         ):

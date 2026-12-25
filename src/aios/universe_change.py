@@ -37,6 +37,7 @@ from aios.universe_rollforward import (
     OFFICIAL_ARCHIVE_URL,
     PRESS_ARCHIVE_PARSER_VERSION,
     _accepted_activation_component_divergence,
+    applied_constituent_change_keys,
     is_constituent_change_title,
     parse_component_snapshot,
     parse_press_archive,
@@ -50,6 +51,10 @@ UNIVERSE_CHANGE_PLAN_POLICY_VERSION = "governed-universe-change-plan.v1"
 UNIVERSE_CHANGE_EVENT_SCHEMA_VERSION = "sp500-constituent-event.v1"
 
 _ARCHIVE_ROLE = re.compile(r"^official_release_archive_page_([0-9]{3})$")
+# Longest unchanged run of sessions between the last certified date and a
+# constituent event's effective date that one plan may bridge.  The exact
+# archive replay in the plan proves no other event was skipped inside it.
+MAX_UNCOVERED_PRE_EVENT_SESSIONS = 20
 _MAX_PAPER_FILES = 10_000
 _MAX_PAPER_ENTRIES = 20_000
 _MAX_PAPER_DEPTH = 12
@@ -641,7 +646,24 @@ def build_universe_change_plan(
     detail_changes = tuple(
         parse_sp500_constituent_changes(verified.payload) for verified in verified_details
     )
-    changes = detail_changes[selected_detail_index]
+    release_changes = detail_changes[selected_detail_index]
+    applied_keys = applied_constituent_change_keys(store, normalized_universe)
+    unapplied = [
+        change
+        for change in release_changes
+        if (change.ticker, change.action, change.effective_date.isoformat()) not in applied_keys
+    ]
+    # A release may carry rows that take effect on later dates (for example a
+    # spin-off addition today and a rebalance next week).  A plan covers only
+    # the rows already effective by the requested coverage; the rest stay
+    # pending for a later plan and are bound into the receipt.
+    requested_target = attestation["requested_coverage_through"]
+    if not isinstance(requested_target, date):
+        raise ValueError("source attestation has invalid review clocks")
+    changes = [change for change in unapplied if change.effective_date <= requested_target]
+    deferred_changes = [change for change in unapplied if change.effective_date > requested_target]
+    if not changes:
+        raise ValueError("official release has no unapplied change effective by the coverage date")
     effective_dates = {change.effective_date for change in changes}
     if len(effective_dates) != 1:
         raise ValueError("one change plan cannot span multiple effective dates")
@@ -692,7 +714,7 @@ def build_universe_change_plan(
     if (
         not prior_is_session
         or prior_coverage > prior_sessions[-1]
-        or len(uncovered_pre_event_sessions) > 5
+        or len(uncovered_pre_event_sessions) > MAX_UNCOVERED_PRE_EVENT_SESSIONS
     ):
         raise ValueError("certified state is too stale for the constituent event")
     if target_coverage < effective_date:
@@ -730,15 +752,15 @@ def build_universe_change_plan(
         candidate_count=len(candidates),
     )
 
+    additions = {change.ticker: change for change in changes if change.action == "addition"}
+    deletions = {change.ticker: change for change in changes if change.action == "deletion"}
     before = capture_universe_change_state(
         store=store,
         universe_id=normalized_universe,
         coverage_through=prior_coverage,
-        expected_member_count=expected_member_count,
+        expected_member_count=expected_member_count - len(additions) + len(deletions),
     )
     before_tickers = {str(row["ticker"]) for row in before.payload["members"]}
-    additions = {change.ticker: change for change in changes if change.action == "addition"}
-    deletions = {change.ticker: change for change in changes if change.action == "deletion"}
     if set(deletions) - before_tickers:
         raise ValueError("official deletion is absent from the certified before state")
     if set(additions) & before_tickers:
@@ -835,6 +857,7 @@ def build_universe_change_plan(
         "canonical_official_release_url": canonical_release_url,
         "change_rows": change_rows,
         "change_rows_sha256": change_rows_sha256,
+        "deferred_changes": [change.to_dict() for change in deferred_changes],
         "before_state": {
             "member_count": before.member_count,
             "member_set_sha256": before.member_set_sha256,

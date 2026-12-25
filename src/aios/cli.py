@@ -1183,13 +1183,26 @@ def verify_raw_snapshot_command() -> None:
 
 @app.command("review-universe-current")
 @_exclusive_project_operation("review-universe-current")
-def review_universe_current() -> None:
+def review_universe_current(
+    through: Annotated[
+        str | None,
+        typer.Option(
+            "--through",
+            help=(
+                "Catch up only through this date (YYYY-MM-DD) instead of the newest "
+                "close, so earlier unreviewed events are reviewed one at a time."
+            ),
+        ),
+    ] = None,
+) -> None:
     """Archive free source evidence and extend only an unchanged S&P 500 universe."""
     from aios.alerts import Alert, AlertSeverity
     from aios.universe_rollforward import roll_forward_sp500_coverage
 
     try:
-        result = roll_forward_sp500_coverage()
+        result = roll_forward_sp500_coverage(
+            through=date.fromisoformat(through) if through else None
+        )
     except duckdb.IOException as exc:
         _emit_operational_alert(
             Alert(
@@ -1299,13 +1312,28 @@ def prepare_universe_change(
         typer.Option(help="Reviewed official constituent-event CSV."),
     ] = Path("examples/sp500_events_verified_2026-07-22_to_2026-08-06.csv"),
     reference_stem: Annotated[
-        Path,
-        typer.Option(help="Path prefix shared by the reviewed FERG reference batch files."),
-    ] = Path("examples/sp500_reference_ferg_2026_08"),
+        list[Path],
+        typer.Option(
+            help=(
+                "Path prefix shared by one reviewed entering-security reference batch; "
+                "repeat once per addition in the announcement."
+            )
+        ),
+    ] = [Path("examples/sp500_reference_ferg_2026_08")],  # noqa: B006
     effective_date: Annotated[
         str,
         typer.Option(help="Expected official effective date, YYYY-MM-DD."),
     ] = "2026-08-05",
+    expected_member_count: Annotated[
+        int,
+        typer.Option(
+            "--expected-member-count",
+            help=(
+                "Member count after this event. Equals the current count for a balanced "
+                "replacement; differs for spin-off additions or net deletions."
+            ),
+        ),
+    ] = 503,
     release_url: Annotated[
         str,
         typer.Option(
@@ -1329,9 +1357,10 @@ def prepare_universe_change(
             application_version=__version__,
             actor=actor,
             event_path=_project_path(event_path),
-            reference_stem=_project_path(reference_stem),
+            reference_stems=[_project_path(stem) for stem in reference_stem],
             official_release_url=release_url,
             expected_effective_date=expected,
+            expected_member_count=expected_member_count,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         console.print(f"[red]Universe-change preparation failed safely:[/red] {exc}")
@@ -1348,7 +1377,7 @@ def prepare_universe_change(
         f"{result.restore_raw_payloads} raw payload(s)."
     )
     console.print(
-        f"FERG prices staged: {result.price_rows}; fundamentals: {result.fundamental_status}."
+        f"Entering prices staged: {result.price_rows}; fundamentals: {result.fundamental_status}."
     )
     console.print(
         "Review the plan, then run activate-universe-change with its exact path, "

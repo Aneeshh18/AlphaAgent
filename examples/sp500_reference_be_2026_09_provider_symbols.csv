@@ -1,0 +1,2 @@
+provider,provider_symbol,security_id,data_start,data_end,mapping_status,verified_date,source
+yfinance,BE,aios:bounded:sp500:be,2026-09-21,2026-09-22,verified,2026-10-06,https://query1.finance.yahoo.com/v8/finance/chart/BE

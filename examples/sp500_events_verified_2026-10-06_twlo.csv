@@ -1,0 +1,4 @@
+universe_id,index_name,ticker,effective_date,action,known_date,source,source_kind
+sp500,S&P 500,CTVA,2026-10-06,Deletion,2026-10-01,https://press.spglobal.com/2026-10-01-Vylor-Added-to-the-S-P-500-Twilio-Set-to-Join-S-P-500-Others-to-Join-S-P-MidCap-400-and-S-P-SmallCap-600,index_announcement
+sp500,S&P 500,TWLO,2026-10-06,Addition,2026-10-01,https://press.spglobal.com/2026-10-01-Vylor-Added-to-the-S-P-500-Twilio-Set-to-Join-S-P-500-Others-to-Join-S-P-MidCap-400-and-S-P-SmallCap-600,index_announcement
+sp500,S&P 500,WBD,2026-10-06,Deletion,2026-10-01,https://press.spglobal.com/2026-10-01-Vylor-Added-to-the-S-P-500-Twilio-Set-to-Join-S-P-500-Others-to-Join-S-P-MidCap-400-and-S-P-SmallCap-600,index_announcement

@@ -1,0 +1,2 @@
+issuer_id,canonical_name,canonical_ticker,cik,effective_start,effective_end,verified_date,source
+aios:issuer:sec:0002128626,"Vylor Inc.",VYLR,0002128626,2026-10-01,2026-10-03,2026-10-07,https://data.sec.gov/submissions/CIK0002128626.json

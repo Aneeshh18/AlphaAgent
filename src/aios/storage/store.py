@@ -128,8 +128,749 @@ def checkpoint_database_for_backup(database_path: Path) -> None:
         raise RuntimeError("database identity changed during backup checkpoint")
 
 
+_UNIVERSE_ATTESTATION_INVALID_ROWS_SQL = """
+                SELECT COUNT(*) AS n
+                FROM universe_coverage_attestations AS attestation
+                WHERE requested_coverage_through <= prior_coverage_through
+                   OR requested_coverage_through > completed_new_york_date
+                   OR official_release_count < 1
+                   OR component_count NOT BETWEEN 450 AND 550
+                   OR (
+                       status = 'accepted_no_change'
+                       AND (
+                           relevant_release_count <> 0
+                           OR identity_mismatch_count <> 0
+                           OR reviewed_member_count <> component_count
+                           OR identity_match_count <> reviewed_member_count
+                           OR (
+                               reviewed_member_set_sha256 <> component_set_sha256
+                               AND NOT EXISTS (
+                                   SELECT 1
+                                   FROM universe_constituent_change_activations
+                                       AS activation
+                                   WHERE activation.activation_id = json_extract_string(
+                                       mismatch_detail_json,
+                                       '$.accepted_activation_component_lag.activation_id'
+                                   )
+                                     AND activation.status = 'accepted'
+                                     AND (
+                                         (
+                                             requested_coverage_through -
+                                                 activation.effective_date BETWEEN 0 AND 7
+                                             AND json_extract_string(
+                                                 mismatch_detail_json,
+                                                 '$.accepted_activation_component_lag.mode'
+                                             ) IS NULL
+                                         )
+                                         OR (
+                                             requested_coverage_through >=
+                                                 activation.effective_date
+                                             AND json_extract_string(
+                                                 mismatch_detail_json,
+                                                 '$.accepted_activation_component_lag.mode'
+                                             ) = 'receipt_bound_component_divergence'
+                                             AND json_extract_string(
+                                                 mismatch_detail_json,
+                                                 '$.accepted_activation_component_lag.reconciliation_basis'
+                                             ) = 'accepted_activation_receipt+dated_ivv_holdings'
+                                             AND activation.universe_id = attestation.universe_id
+                                             AND activation.policy_version LIKE
+                                                 'governed-sp500-constituent-activation.%'
+                                             AND attestation.reviewed_member_count = (
+                                                 SELECT COUNT(*)
+                                                 FROM universe_membership AS member
+                                                 WHERE member.universe_id =
+                                                     attestation.universe_id
+                                                   AND member.effective_start <=
+                                                     attestation.requested_coverage_through
+                                                   AND (
+                                                       member.effective_end IS NULL
+                                                       OR member.effective_end >
+                                                           attestation.requested_coverage_through
+                                                   )
+                                             )
+                                             AND attestation.reviewed_member_set_sha256 = (
+                                                 SELECT sha256(string_agg(
+                                                     member.ticker,
+                                                     chr(10) ORDER BY member.ticker
+                                                 ))
+                                                 FROM universe_membership AS member
+                                                 WHERE member.universe_id =
+                                                     attestation.universe_id
+                                                   AND member.effective_start <=
+                                                     attestation.requested_coverage_through
+                                                   AND (
+                                                       member.effective_end IS NULL
+                                                       OR member.effective_end >
+                                                           attestation.requested_coverage_through
+                                                   )
+                                             )
+                                             AND activation.after_member_set_sha256 = (
+                                                 SELECT sha256(CAST(to_json(list_sort(
+                                                     list(member.ticker)
+                                                 )) AS VARCHAR))
+                                                 FROM universe_membership AS member
+                                                 WHERE member.universe_id =
+                                                     attestation.universe_id
+                                                   AND member.effective_start <=
+                                                     attestation.requested_coverage_through
+                                                   AND (
+                                                       member.effective_end IS NULL
+                                                       OR member.effective_end >
+                                                           attestation.requested_coverage_through
+                                                   )
+                                             )
+                                             AND attestation.component_count = (
+                                                 SELECT COUNT(*)
+                                                 FROM (
+                                                     SELECT member.ticker
+                                                     FROM universe_membership AS member
+                                                     WHERE member.universe_id =
+                                                         attestation.universe_id
+                                                       AND member.effective_start <=
+                                                         attestation.requested_coverage_through
+                                                       AND (
+                                                           member.effective_end IS NULL
+                                                           OR member.effective_end >
+                                                               attestation.requested_coverage_through
+                                                       )
+                                                       AND member.ticker NOT IN (
+                                                           SELECT json_extract_string(
+                                                               value, '$.ticker'
+                                                           )
+                                                           FROM json_each(
+                                                               activation.activation_payload_json,
+                                                               '$.change_rows'
+                                                           )
+                                                           WHERE json_extract_string(
+                                                               value, '$.action'
+                                                           ) = 'addition'
+                                                       )
+                                                     UNION ALL
+                                                     SELECT json_extract_string(
+                                                         value, '$.ticker'
+                                                     )
+                                                     FROM json_each(
+                                                         activation.activation_payload_json,
+                                                         '$.change_rows'
+                                                     )
+                                                     WHERE json_extract_string(
+                                                         value, '$.action'
+                                                     ) = 'deletion'
+                                                 ) AS receipt_before
+                                             )
+                                             AND attestation.component_set_sha256 = (
+                                                 SELECT sha256(string_agg(
+                                                     receipt_before.ticker,
+                                                     chr(10) ORDER BY receipt_before.ticker
+                                                 ))
+                                                 FROM (
+                                                     SELECT member.ticker
+                                                     FROM universe_membership AS member
+                                                     WHERE member.universe_id =
+                                                         attestation.universe_id
+                                                       AND member.effective_start <=
+                                                         attestation.requested_coverage_through
+                                                       AND (
+                                                           member.effective_end IS NULL
+                                                           OR member.effective_end >
+                                                               attestation.requested_coverage_through
+                                                       )
+                                                       AND member.ticker NOT IN (
+                                                           SELECT json_extract_string(
+                                                               value, '$.ticker'
+                                                           )
+                                                           FROM json_each(
+                                                               activation.activation_payload_json,
+                                                               '$.change_rows'
+                                                           )
+                                                           WHERE json_extract_string(
+                                                               value, '$.action'
+                                                           ) = 'addition'
+                                                       )
+                                                     UNION ALL
+                                                     SELECT json_extract_string(
+                                                         value, '$.ticker'
+                                                     )
+                                                     FROM json_each(
+                                                         activation.activation_payload_json,
+                                                         '$.change_rows'
+                                                     )
+                                                     WHERE json_extract_string(
+                                                         value, '$.action'
+                                                     ) = 'deletion'
+                                                 ) AS receipt_before
+                                             )
+                                             AND activation.before_member_set_sha256 = (
+                                                 SELECT sha256(CAST(to_json(list_sort(
+                                                     list(receipt_before.ticker)
+                                                 )) AS VARCHAR))
+                                                 FROM (
+                                                     SELECT member.ticker
+                                                     FROM universe_membership AS member
+                                                     WHERE member.universe_id =
+                                                         attestation.universe_id
+                                                       AND member.effective_start <=
+                                                         attestation.requested_coverage_through
+                                                       AND (
+                                                           member.effective_end IS NULL
+                                                           OR member.effective_end >
+                                                               attestation.requested_coverage_through
+                                                       )
+                                                       AND member.ticker NOT IN (
+                                                           SELECT json_extract_string(
+                                                               value, '$.ticker'
+                                                           )
+                                                           FROM json_each(
+                                                               activation.activation_payload_json,
+                                                               '$.change_rows'
+                                                           )
+                                                           WHERE json_extract_string(
+                                                               value, '$.action'
+                                                           ) = 'addition'
+                                                       )
+                                                     UNION ALL
+                                                     SELECT json_extract_string(
+                                                         value, '$.ticker'
+                                                     )
+                                                     FROM json_each(
+                                                         activation.activation_payload_json,
+                                                         '$.change_rows'
+                                                     )
+                                                     WHERE json_extract_string(
+                                                         value, '$.action'
+                                                     ) = 'deletion'
+                                                 ) AS receipt_before
+                                             )
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.activation_id'
+                                             ) = activation.activation_id
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.universe_id'
+                                             ) = activation.universe_id
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.status'
+                                             ) = 'accepted'
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.policy_version'
+                                             ) = activation.policy_version
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.before_member_set_sha256'
+                                             ) = activation.before_member_set_sha256
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.receipt.after_member_set_sha256'
+                                             ) = activation.after_member_set_sha256
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.post_event_reconciliation.source_url'
+                                             ) = 'https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv'
+                                             AND json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.post_event_reconciliation.review.fund'
+                                             ) = 'IVV'
+                                             AND json_extract_string(
+                                                 mismatch_detail_json,
+                                                 '$.accepted_activation_component_lag.holdings_as_of'
+                                             ) = json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.post_event_reconciliation.review.as_of'
+                                             )
+                                             AND CAST(json_extract_string(
+                                                 activation.activation_payload_json,
+                                                 '$.post_event_reconciliation.review.as_of'
+                                             ) AS DATE) BETWEEN activation.effective_date
+                                                 AND requested_coverage_through
+                                             AND (
+                                                 SELECT COUNT(*)
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 )
+                                                 WHERE json_extract_string(
+                                                     value, '$.action'
+                                                 ) = 'addition'
+                                             ) > 0
+                                             AND (
+                                                 SELECT COUNT(*)
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 )
+                                                 WHERE json_extract_string(
+                                                     value, '$.action'
+                                                 ) = 'addition'
+                                             ) = (
+                                                 SELECT COUNT(*)
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 )
+                                                 WHERE json_extract_string(
+                                                     value, '$.action'
+                                                 ) = 'deletion'
+                                             )
+                                             AND NOT EXISTS (
+                                                 SELECT 1
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 ) AS change
+                                                 WHERE json_extract_string(
+                                                     change.value, '$.action'
+                                                 ) NOT IN ('addition', 'deletion')
+                                                    OR COALESCE(json_extract_string(
+                                                        change.value, '$.ticker'
+                                                    ), '') = ''
+                                                    OR json_extract_string(
+                                                        change.value, '$.effective_date'
+                                                    ) IS DISTINCT FROM CAST(
+                                                        activation.effective_date AS VARCHAR
+                                                    )
+                                             )
+                                             AND NOT EXISTS (
+                                                 SELECT 1
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 ) AS addition
+                                                 WHERE json_extract_string(
+                                                     addition.value, '$.action'
+                                                 ) = 'addition'
+                                                   AND NOT EXISTS (
+                                                       SELECT 1
+                                                       FROM json_each(
+                                                           activation.activation_payload_json,
+                                                           '$.post_event_reconciliation.review.tickers'
+                                                       ) AS holding
+                                                       WHERE UPPER(json_extract_string(
+                                                           holding.value, '$'
+                                                       )) = UPPER(json_extract_string(
+                                                           addition.value, '$.ticker'
+                                                       ))
+                                                   )
+                                             )
+                                             AND NOT EXISTS (
+                                                 SELECT 1
+                                                 FROM json_each(
+                                                     activation.activation_payload_json,
+                                                     '$.change_rows'
+                                                 ) AS deletion
+                                                 WHERE json_extract_string(
+                                                     deletion.value, '$.action'
+                                                 ) = 'deletion'
+                                                   AND EXISTS (
+                                                       SELECT 1
+                                                       FROM json_each(
+                                                           activation.activation_payload_json,
+                                                           '$.post_event_reconciliation.review.tickers'
+                                                       ) AS holding
+                                                       WHERE UPPER(json_extract_string(
+                                                           holding.value, '$'
+                                                       )) = UPPER(json_extract_string(
+                                                           deletion.value, '$.ticker'
+                                                       ))
+                                                   )
+                                             )
+                                         )
+                                     )
+                                     AND json_extract_string(
+                                         mismatch_detail_json,
+                                         '$.accepted_activation_component_lag.effective_date'
+                                     ) = CAST(activation.effective_date AS VARCHAR)
+                                     AND CAST(json_extract(
+                                         mismatch_detail_json,
+                                         '$.accepted_activation_component_lag.lag_days'
+                                     ) AS INTEGER) = requested_coverage_through -
+                                         activation.effective_date
+                                     AND (
+                                         SELECT list_sort(list(json_extract_string(
+                                             value, '$'
+                                         )))
+                                         FROM json_each(
+                                             mismatch_detail_json,
+                                             '$.missing_from_component_snapshot'
+                                         )
+                                     ) = (
+                                         SELECT list_sort(list(json_extract_string(
+                                             value, '$.ticker'
+                                         )))
+                                         FROM json_each(
+                                             activation.activation_payload_json,
+                                             '$.change_rows'
+                                         )
+                                         WHERE json_extract_string(
+                                             value, '$.action'
+                                         ) = 'addition'
+                                     )
+                                     AND (
+                                         SELECT list_sort(list(json_extract_string(
+                                             value, '$'
+                                         )))
+                                         FROM json_each(
+                                             mismatch_detail_json,
+                                             '$.unexpected_in_component_snapshot'
+                                         )
+                                     ) = (
+                                         SELECT list_sort(list(json_extract_string(
+                                             value, '$.ticker'
+                                         )))
+                                         FROM json_each(
+                                             activation.activation_payload_json,
+                                             '$.change_rows'
+                                         )
+                                         WHERE json_extract_string(
+                                             value, '$.action'
+                                         ) = 'deletion'
+                                     )
+                               )
+                           )
+                           -- The community mirror can also lag more than one
+                           -- already-accepted activation. A chain-aware
+                           -- reconciliation records every hop in
+                           -- accepted_activation_component_lag.chain; accept
+                           -- it as an alternative to the single-activation
+                           -- match above only when the whole chain is itself
+                           -- receipt-bound and hash-linked end to end.
+                           AND NOT EXISTS (
+                               WITH chain_raw AS (
+                                   SELECT
+                                       CAST(key AS BIGINT) AS ordinality,
+                                       json_extract_string(value, '$.activation_id')
+                                           AS activation_id,
+                                       json_extract_string(value, '$.effective_date')
+                                           AS json_effective_date,
+                                       json_extract_string(value, '$.holdings_as_of')
+                                           AS json_holdings_as_of
+                                   FROM json_each(
+                                       mismatch_detail_json,
+                                       '$.accepted_activation_component_lag.chain'
+                                   )
+                               ),
+                               chain_hops AS (
+                                   SELECT
+                                       chain_raw.*,
+                                       hop_activation.before_member_set_sha256,
+                                       hop_activation.after_member_set_sha256,
+                                       hop_activation.status AS activation_status,
+                                       hop_activation.universe_id
+                                           AS activation_universe_id,
+                                       hop_activation.policy_version
+                                           AS activation_policy_version,
+                                       hop_activation.effective_date
+                                           AS activation_effective_date,
+                                       hop_activation.activation_payload_json,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$.ticker')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.change_rows'
+                                           )
+                                           WHERE json_extract_string(
+                                               value, '$.action'
+                                           ) = 'addition'
+                                       ) AS hop_additions,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$.ticker')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.change_rows'
+                                           )
+                                           WHERE json_extract_string(
+                                               value, '$.action'
+                                           ) = 'deletion'
+                                       ) AS hop_deletions,
+                                       (
+                                           SELECT list_sort(list(UPPER(
+                                               json_extract_string(value, '$')
+                                           )))
+                                           FROM json_each(
+                                               hop_activation.activation_payload_json,
+                                               '$.post_event_reconciliation.review.tickers'
+                                           )
+                                       ) AS hop_holdings
+                                   FROM chain_raw
+                                   JOIN universe_constituent_change_activations
+                                       AS hop_activation
+                                     ON hop_activation.activation_id =
+                                         chain_raw.activation_id
+                               ),
+                               receipt_before_tickers AS (
+                                   SELECT member.ticker
+                                   FROM universe_membership AS member
+                                   WHERE member.universe_id = attestation.universe_id
+                                     AND member.effective_start <=
+                                         attestation.requested_coverage_through
+                                     AND (
+                                         member.effective_end IS NULL
+                                         OR member.effective_end >
+                                             attestation.requested_coverage_through
+                                     )
+                                     AND member.ticker NOT IN (
+                                         SELECT json_extract_string(value, '$')
+                                         FROM json_each(
+                                             mismatch_detail_json,
+                                             '$.missing_from_component_snapshot'
+                                         )
+                                     )
+                                   UNION ALL
+                                   SELECT json_extract_string(value, '$')
+                                   FROM json_each(
+                                       mismatch_detail_json,
+                                       '$.unexpected_in_component_snapshot'
+                                   )
+                               )
+                               SELECT 1
+                               WHERE (SELECT COUNT(*) FROM chain_raw) > 0
+                                 AND (SELECT COUNT(*) FROM chain_hops)
+                                     = (SELECT COUNT(*) FROM chain_raw)
+                                 AND NOT EXISTS (
+                                     SELECT 1 FROM chain_hops
+                                     WHERE activation_status <> 'accepted'
+                                        OR activation_universe_id <>
+                                            attestation.universe_id
+                                        OR activation_policy_version NOT LIKE
+                                            'governed-sp500-constituent-activation.%'
+                                        OR json_effective_date <>
+                                            CAST(activation_effective_date AS VARCHAR)
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.source_url'
+                                        ) <> 'https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv'
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.review.fund'
+                                        ) <> 'IVV'
+                                        OR json_holdings_as_of <> json_extract_string(
+                                            activation_payload_json,
+                                            '$.post_event_reconciliation.review.as_of'
+                                        )
+                                        OR CAST(json_holdings_as_of AS DATE)
+                                            < activation_effective_date
+                                        OR CAST(json_holdings_as_of AS DATE)
+                                            > attestation.requested_coverage_through
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.receipt.before_member_set_sha256'
+                                        ) <> before_member_set_sha256
+                                        OR json_extract_string(
+                                            activation_payload_json,
+                                            '$.receipt.after_member_set_sha256'
+                                        ) <> after_member_set_sha256
+                                        OR len(list_filter(
+                                            hop_additions,
+                                            x -> NOT list_contains(hop_holdings, x)
+                                        )) > 0
+                                        OR len(list_filter(
+                                            hop_deletions,
+                                            x -> list_contains(hop_holdings, x)
+                                        )) > 0
+                                 )
+                                 AND NOT EXISTS (
+                                     SELECT 1 FROM chain_hops AS cur
+                                     JOIN chain_hops AS prev
+                                       ON cur.ordinality = prev.ordinality + 1
+                                     WHERE cur.before_member_set_sha256 <>
+                                         prev.after_member_set_sha256
+                                 )
+                                 AND (
+                                     SELECT before_member_set_sha256
+                                     FROM chain_hops WHERE ordinality = 0
+                                 ) = (
+                                     SELECT sha256(CAST(to_json(list_sort(
+                                         list(receipt_before_tickers.ticker)
+                                     )) AS VARCHAR))
+                                     FROM receipt_before_tickers
+                                 )
+                                 AND (
+                                     SELECT after_member_set_sha256
+                                     FROM chain_hops
+                                     ORDER BY ordinality DESC LIMIT 1
+                                 ) = (
+                                     SELECT sha256(CAST(to_json(list_sort(
+                                         list(member.ticker)
+                                     )) AS VARCHAR))
+                                     FROM universe_membership AS member
+                                     WHERE member.universe_id = attestation.universe_id
+                                       AND member.effective_start <=
+                                           attestation.requested_coverage_through
+                                       AND (
+                                           member.effective_end IS NULL
+                                           OR member.effective_end >
+                                               attestation.requested_coverage_through
+                                       )
+                                 )
+                                 AND attestation.component_set_sha256 = (
+                                     SELECT sha256(string_agg(
+                                         receipt_before_tickers.ticker,
+                                         chr(10) ORDER BY receipt_before_tickers.ticker
+                                     ))
+                                     FROM receipt_before_tickers
+                                 )
+                                 AND (
+                                     SELECT activation_id FROM chain_hops
+                                     ORDER BY ordinality DESC LIMIT 1
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.activation_id'
+                                 )
+                                 AND (
+                                     SELECT MIN(json_effective_date) FROM chain_hops
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.effective_date'
+                                 )
+                                 AND (
+                                     SELECT MAX(json_holdings_as_of) FROM chain_hops
+                                 ) = json_extract_string(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.holdings_as_of'
+                                 )
+                                 AND CAST(json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.lag_days'
+                                 ) AS INTEGER) = requested_coverage_through -
+                                     CAST(
+                                         (SELECT MIN(json_effective_date)
+                                          FROM chain_hops) AS DATE
+                                     )
+                                 AND (
+                                     SELECT list_sort(list(json_extract_string(
+                                         value, '$'
+                                     )))
+                                     FROM json_each(
+                                         mismatch_detail_json,
+                                         '$.missing_from_component_snapshot'
+                                     )
+                                 ) = json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.additions'
+                                 )::VARCHAR[]
+                                 AND (
+                                     SELECT list_sort(list(json_extract_string(
+                                         value, '$'
+                                     )))
+                                     FROM json_each(
+                                         mismatch_detail_json,
+                                         '$.unexpected_in_component_snapshot'
+                                     )
+                                 ) = json_extract(
+                                     mismatch_detail_json,
+                                     '$.accepted_activation_component_lag.deletions'
+                                 )::VARCHAR[]
+                           )
+                           OR membership_rows_extended <> reviewed_member_count
+                           OR security_rows_extended <> reviewed_member_count
+                           OR owner_rows_extended <> reviewed_member_count
+                           OR provider_rows_extended < reviewed_member_count
+                       )
+                   )
+                   OR (
+                       status = 'blocked_review_required'
+                       AND (
+                           membership_rows_extended <> 0
+                           OR security_rows_extended <> 0
+                           OR owner_rows_extended <> 0
+                           OR cik_rows_extended <> 0
+                           OR provider_rows_extended <> 0
+                       )
+                   )
+"""
+
+_UNIVERSE_IDENTITY_RENAMES_SQL = """
+SELECT renamed.universe_id, renamed.ticker AS new_ticker, previous.ticker AS old_ticker,
+       renamed.effective_start AS effective_date, renamed.fetched_at AS corrected_at
+FROM universe_membership AS renamed
+JOIN universe_membership AS previous
+  ON previous.universe_id = renamed.universe_id
+ AND previous.security_id = renamed.security_id
+ AND previous.ticker <> renamed.ticker
+ AND previous.effective_end = renamed.effective_start
+WHERE renamed.source LIKE 'identity-rename:%'
+ORDER BY renamed.fetched_at, renamed.ticker
+"""
+
+
+def _sql_literal(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 class Store:
     """Thin wrapper around a DuckDB connection."""
+
+    def _universe_attestation_invalid_row_count(self) -> int:
+        """Count inconsistent no-change attestations, honoring identity corrections.
+
+        An attestation's hashes record the ticker labels known when it was
+        certified.  A later governed identity rename (same security, new
+        ticker, evidenced by an ``identity-rename:`` membership row) legitimately
+        relabels history, so attestations certified *before* the correction are
+        verified against the membership as it was labeled then, while later ones
+        use the current labels.
+        """
+
+        renames = self.query(_UNIVERSE_IDENTITY_RENAMES_SQL)
+        if not renames:
+            return int(self.query(_UNIVERSE_ATTESTATION_INVALID_ROWS_SQL)[0]["n"])
+        corrected_times = sorted({row["corrected_at"] for row in renames})
+        boundaries = [None, *corrected_times, None]
+        total = 0
+        for lower, upper in zip(boundaries[:-1], boundaries[1:], strict=True):
+            active = [row for row in renames if upper is not None and row["corrected_at"] >= upper]
+            source = "universe_membership"
+            if active:
+                values = ", ".join(
+                    "("
+                    + ", ".join(
+                        _sql_literal(value)
+                        for value in (
+                            row["universe_id"],
+                            row["new_ticker"],
+                            row["effective_date"],
+                            row["old_ticker"],
+                        )
+                    )
+                    + ")"
+                    for row in active
+                )
+                source = (
+                    "(SELECT member_row.universe_id, "
+                    "COALESCE(revert.old_ticker, member_row.ticker) AS ticker, "
+                    "member_row.effective_start, member_row.effective_end "
+                    "FROM universe_membership AS member_row "
+                    f"LEFT JOIN (VALUES {values}) AS revert"
+                    "(universe_id, new_ticker, effective_date, old_ticker) "
+                    "ON revert.universe_id = member_row.universe_id "
+                    "AND revert.new_ticker = member_row.ticker "
+                    "AND CAST(revert.effective_date AS DATE) = member_row.effective_start)"
+                )
+            clauses = []
+            if lower is not None:
+                clauses.append(
+                    f"attestation.checked_at >= CAST({_sql_literal(lower)} AS TIMESTAMP)"
+                )
+            if upper is not None:
+                clauses.append(f"attestation.checked_at < CAST({_sql_literal(upper)} AS TIMESTAMP)")
+            sql = _UNIVERSE_ATTESTATION_INVALID_ROWS_SQL.replace(
+                "FROM universe_membership AS member", f"FROM {source} AS member"
+            )
+            if clauses:
+                marker = "FROM universe_coverage_attestations AS attestation\n"
+                head, found, rest = sql.partition(marker)
+                assert found
+                where, _, body = rest.lstrip().partition("WHERE ")
+                sql = f"{head}{marker} WHERE ({' AND '.join(clauses)}) AND ({body.rstrip()})"
+            total += int(self.query(sql)[0]["n"])
+        return total
 
     def __init__(
         self,
@@ -4548,665 +5289,7 @@ class Store:
         )
         add(
             "universe_attestation_invalid_rows",
-            self.query(
-                """
-                SELECT COUNT(*) AS n
-                FROM universe_coverage_attestations AS attestation
-                WHERE requested_coverage_through <= prior_coverage_through
-                   OR requested_coverage_through > completed_new_york_date
-                   OR official_release_count < 1
-                   OR component_count NOT BETWEEN 450 AND 550
-                   OR (
-                       status = 'accepted_no_change'
-                       AND (
-                           relevant_release_count <> 0
-                           OR identity_mismatch_count <> 0
-                           OR reviewed_member_count <> component_count
-                           OR identity_match_count <> reviewed_member_count
-                           OR (
-                               reviewed_member_set_sha256 <> component_set_sha256
-                               AND NOT EXISTS (
-                                   SELECT 1
-                                   FROM universe_constituent_change_activations
-                                       AS activation
-                                   WHERE activation.activation_id = json_extract_string(
-                                       mismatch_detail_json,
-                                       '$.accepted_activation_component_lag.activation_id'
-                                   )
-                                     AND activation.status = 'accepted'
-                                     AND (
-                                         (
-                                             requested_coverage_through -
-                                                 activation.effective_date BETWEEN 0 AND 7
-                                             AND json_extract_string(
-                                                 mismatch_detail_json,
-                                                 '$.accepted_activation_component_lag.mode'
-                                             ) IS NULL
-                                         )
-                                         OR (
-                                             requested_coverage_through >=
-                                                 activation.effective_date
-                                             AND json_extract_string(
-                                                 mismatch_detail_json,
-                                                 '$.accepted_activation_component_lag.mode'
-                                             ) = 'receipt_bound_component_divergence'
-                                             AND json_extract_string(
-                                                 mismatch_detail_json,
-                                                 '$.accepted_activation_component_lag.reconciliation_basis'
-                                             ) = 'accepted_activation_receipt+dated_ivv_holdings'
-                                             AND activation.universe_id = attestation.universe_id
-                                             AND activation.policy_version LIKE
-                                                 'governed-sp500-constituent-activation.%'
-                                             AND attestation.reviewed_member_count = (
-                                                 SELECT COUNT(*)
-                                                 FROM universe_membership AS member
-                                                 WHERE member.universe_id =
-                                                     attestation.universe_id
-                                                   AND member.effective_start <=
-                                                     attestation.requested_coverage_through
-                                                   AND (
-                                                       member.effective_end IS NULL
-                                                       OR member.effective_end >
-                                                           attestation.requested_coverage_through
-                                                   )
-                                             )
-                                             AND attestation.reviewed_member_set_sha256 = (
-                                                 SELECT sha256(string_agg(
-                                                     member.ticker,
-                                                     chr(10) ORDER BY member.ticker
-                                                 ))
-                                                 FROM universe_membership AS member
-                                                 WHERE member.universe_id =
-                                                     attestation.universe_id
-                                                   AND member.effective_start <=
-                                                     attestation.requested_coverage_through
-                                                   AND (
-                                                       member.effective_end IS NULL
-                                                       OR member.effective_end >
-                                                           attestation.requested_coverage_through
-                                                   )
-                                             )
-                                             AND activation.after_member_set_sha256 = (
-                                                 SELECT sha256(CAST(to_json(list_sort(
-                                                     list(member.ticker)
-                                                 )) AS VARCHAR))
-                                                 FROM universe_membership AS member
-                                                 WHERE member.universe_id =
-                                                     attestation.universe_id
-                                                   AND member.effective_start <=
-                                                     attestation.requested_coverage_through
-                                                   AND (
-                                                       member.effective_end IS NULL
-                                                       OR member.effective_end >
-                                                           attestation.requested_coverage_through
-                                                   )
-                                             )
-                                             AND attestation.component_count = (
-                                                 SELECT COUNT(*)
-                                                 FROM (
-                                                     SELECT member.ticker
-                                                     FROM universe_membership AS member
-                                                     WHERE member.universe_id =
-                                                         attestation.universe_id
-                                                       AND member.effective_start <=
-                                                         attestation.requested_coverage_through
-                                                       AND (
-                                                           member.effective_end IS NULL
-                                                           OR member.effective_end >
-                                                               attestation.requested_coverage_through
-                                                       )
-                                                       AND member.ticker NOT IN (
-                                                           SELECT json_extract_string(
-                                                               value, '$.ticker'
-                                                           )
-                                                           FROM json_each(
-                                                               activation.activation_payload_json,
-                                                               '$.change_rows'
-                                                           )
-                                                           WHERE json_extract_string(
-                                                               value, '$.action'
-                                                           ) = 'addition'
-                                                       )
-                                                     UNION ALL
-                                                     SELECT json_extract_string(
-                                                         value, '$.ticker'
-                                                     )
-                                                     FROM json_each(
-                                                         activation.activation_payload_json,
-                                                         '$.change_rows'
-                                                     )
-                                                     WHERE json_extract_string(
-                                                         value, '$.action'
-                                                     ) = 'deletion'
-                                                 ) AS receipt_before
-                                             )
-                                             AND attestation.component_set_sha256 = (
-                                                 SELECT sha256(string_agg(
-                                                     receipt_before.ticker,
-                                                     chr(10) ORDER BY receipt_before.ticker
-                                                 ))
-                                                 FROM (
-                                                     SELECT member.ticker
-                                                     FROM universe_membership AS member
-                                                     WHERE member.universe_id =
-                                                         attestation.universe_id
-                                                       AND member.effective_start <=
-                                                         attestation.requested_coverage_through
-                                                       AND (
-                                                           member.effective_end IS NULL
-                                                           OR member.effective_end >
-                                                               attestation.requested_coverage_through
-                                                       )
-                                                       AND member.ticker NOT IN (
-                                                           SELECT json_extract_string(
-                                                               value, '$.ticker'
-                                                           )
-                                                           FROM json_each(
-                                                               activation.activation_payload_json,
-                                                               '$.change_rows'
-                                                           )
-                                                           WHERE json_extract_string(
-                                                               value, '$.action'
-                                                           ) = 'addition'
-                                                       )
-                                                     UNION ALL
-                                                     SELECT json_extract_string(
-                                                         value, '$.ticker'
-                                                     )
-                                                     FROM json_each(
-                                                         activation.activation_payload_json,
-                                                         '$.change_rows'
-                                                     )
-                                                     WHERE json_extract_string(
-                                                         value, '$.action'
-                                                     ) = 'deletion'
-                                                 ) AS receipt_before
-                                             )
-                                             AND activation.before_member_set_sha256 = (
-                                                 SELECT sha256(CAST(to_json(list_sort(
-                                                     list(receipt_before.ticker)
-                                                 )) AS VARCHAR))
-                                                 FROM (
-                                                     SELECT member.ticker
-                                                     FROM universe_membership AS member
-                                                     WHERE member.universe_id =
-                                                         attestation.universe_id
-                                                       AND member.effective_start <=
-                                                         attestation.requested_coverage_through
-                                                       AND (
-                                                           member.effective_end IS NULL
-                                                           OR member.effective_end >
-                                                               attestation.requested_coverage_through
-                                                       )
-                                                       AND member.ticker NOT IN (
-                                                           SELECT json_extract_string(
-                                                               value, '$.ticker'
-                                                           )
-                                                           FROM json_each(
-                                                               activation.activation_payload_json,
-                                                               '$.change_rows'
-                                                           )
-                                                           WHERE json_extract_string(
-                                                               value, '$.action'
-                                                           ) = 'addition'
-                                                       )
-                                                     UNION ALL
-                                                     SELECT json_extract_string(
-                                                         value, '$.ticker'
-                                                     )
-                                                     FROM json_each(
-                                                         activation.activation_payload_json,
-                                                         '$.change_rows'
-                                                     )
-                                                     WHERE json_extract_string(
-                                                         value, '$.action'
-                                                     ) = 'deletion'
-                                                 ) AS receipt_before
-                                             )
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.activation_id'
-                                             ) = activation.activation_id
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.universe_id'
-                                             ) = activation.universe_id
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.status'
-                                             ) = 'accepted'
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.policy_version'
-                                             ) = activation.policy_version
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.before_member_set_sha256'
-                                             ) = activation.before_member_set_sha256
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.receipt.after_member_set_sha256'
-                                             ) = activation.after_member_set_sha256
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.post_event_reconciliation.source_url'
-                                             ) = 'https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv'
-                                             AND json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.post_event_reconciliation.review.fund'
-                                             ) = 'IVV'
-                                             AND json_extract_string(
-                                                 mismatch_detail_json,
-                                                 '$.accepted_activation_component_lag.holdings_as_of'
-                                             ) = json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.post_event_reconciliation.review.as_of'
-                                             )
-                                             AND CAST(json_extract_string(
-                                                 activation.activation_payload_json,
-                                                 '$.post_event_reconciliation.review.as_of'
-                                             ) AS DATE) BETWEEN activation.effective_date
-                                                 AND requested_coverage_through
-                                             AND (
-                                                 SELECT COUNT(*)
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 )
-                                                 WHERE json_extract_string(
-                                                     value, '$.action'
-                                                 ) = 'addition'
-                                             ) > 0
-                                             AND (
-                                                 SELECT COUNT(*)
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 )
-                                                 WHERE json_extract_string(
-                                                     value, '$.action'
-                                                 ) = 'addition'
-                                             ) = (
-                                                 SELECT COUNT(*)
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 )
-                                                 WHERE json_extract_string(
-                                                     value, '$.action'
-                                                 ) = 'deletion'
-                                             )
-                                             AND NOT EXISTS (
-                                                 SELECT 1
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 ) AS change
-                                                 WHERE json_extract_string(
-                                                     change.value, '$.action'
-                                                 ) NOT IN ('addition', 'deletion')
-                                                    OR COALESCE(json_extract_string(
-                                                        change.value, '$.ticker'
-                                                    ), '') = ''
-                                                    OR json_extract_string(
-                                                        change.value, '$.effective_date'
-                                                    ) IS DISTINCT FROM CAST(
-                                                        activation.effective_date AS VARCHAR
-                                                    )
-                                             )
-                                             AND NOT EXISTS (
-                                                 SELECT 1
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 ) AS addition
-                                                 WHERE json_extract_string(
-                                                     addition.value, '$.action'
-                                                 ) = 'addition'
-                                                   AND NOT EXISTS (
-                                                       SELECT 1
-                                                       FROM json_each(
-                                                           activation.activation_payload_json,
-                                                           '$.post_event_reconciliation.review.tickers'
-                                                       ) AS holding
-                                                       WHERE UPPER(json_extract_string(
-                                                           holding.value, '$'
-                                                       )) = UPPER(json_extract_string(
-                                                           addition.value, '$.ticker'
-                                                       ))
-                                                   )
-                                             )
-                                             AND NOT EXISTS (
-                                                 SELECT 1
-                                                 FROM json_each(
-                                                     activation.activation_payload_json,
-                                                     '$.change_rows'
-                                                 ) AS deletion
-                                                 WHERE json_extract_string(
-                                                     deletion.value, '$.action'
-                                                 ) = 'deletion'
-                                                   AND EXISTS (
-                                                       SELECT 1
-                                                       FROM json_each(
-                                                           activation.activation_payload_json,
-                                                           '$.post_event_reconciliation.review.tickers'
-                                                       ) AS holding
-                                                       WHERE UPPER(json_extract_string(
-                                                           holding.value, '$'
-                                                       )) = UPPER(json_extract_string(
-                                                           deletion.value, '$.ticker'
-                                                       ))
-                                                   )
-                                             )
-                                         )
-                                     )
-                                     AND json_extract_string(
-                                         mismatch_detail_json,
-                                         '$.accepted_activation_component_lag.effective_date'
-                                     ) = CAST(activation.effective_date AS VARCHAR)
-                                     AND CAST(json_extract(
-                                         mismatch_detail_json,
-                                         '$.accepted_activation_component_lag.lag_days'
-                                     ) AS INTEGER) = requested_coverage_through -
-                                         activation.effective_date
-                                     AND (
-                                         SELECT list_sort(list(json_extract_string(
-                                             value, '$'
-                                         )))
-                                         FROM json_each(
-                                             mismatch_detail_json,
-                                             '$.missing_from_component_snapshot'
-                                         )
-                                     ) = (
-                                         SELECT list_sort(list(json_extract_string(
-                                             value, '$.ticker'
-                                         )))
-                                         FROM json_each(
-                                             activation.activation_payload_json,
-                                             '$.change_rows'
-                                         )
-                                         WHERE json_extract_string(
-                                             value, '$.action'
-                                         ) = 'addition'
-                                     )
-                                     AND (
-                                         SELECT list_sort(list(json_extract_string(
-                                             value, '$'
-                                         )))
-                                         FROM json_each(
-                                             mismatch_detail_json,
-                                             '$.unexpected_in_component_snapshot'
-                                         )
-                                     ) = (
-                                         SELECT list_sort(list(json_extract_string(
-                                             value, '$.ticker'
-                                         )))
-                                         FROM json_each(
-                                             activation.activation_payload_json,
-                                             '$.change_rows'
-                                         )
-                                         WHERE json_extract_string(
-                                             value, '$.action'
-                                         ) = 'deletion'
-                                     )
-                               )
-                           )
-                           -- The community mirror can also lag more than one
-                           -- already-accepted activation. A chain-aware
-                           -- reconciliation records every hop in
-                           -- accepted_activation_component_lag.chain; accept
-                           -- it as an alternative to the single-activation
-                           -- match above only when the whole chain is itself
-                           -- receipt-bound and hash-linked end to end.
-                           AND NOT EXISTS (
-                               WITH chain_raw AS (
-                                   SELECT
-                                       CAST(key AS BIGINT) AS ordinality,
-                                       json_extract_string(value, '$.activation_id')
-                                           AS activation_id,
-                                       json_extract_string(value, '$.effective_date')
-                                           AS json_effective_date,
-                                       json_extract_string(value, '$.holdings_as_of')
-                                           AS json_holdings_as_of
-                                   FROM json_each(
-                                       mismatch_detail_json,
-                                       '$.accepted_activation_component_lag.chain'
-                                   )
-                               ),
-                               chain_hops AS (
-                                   SELECT
-                                       chain_raw.*,
-                                       hop_activation.before_member_set_sha256,
-                                       hop_activation.after_member_set_sha256,
-                                       hop_activation.status AS activation_status,
-                                       hop_activation.universe_id
-                                           AS activation_universe_id,
-                                       hop_activation.policy_version
-                                           AS activation_policy_version,
-                                       hop_activation.effective_date
-                                           AS activation_effective_date,
-                                       hop_activation.activation_payload_json,
-                                       (
-                                           SELECT list_sort(list(UPPER(
-                                               json_extract_string(value, '$.ticker')
-                                           )))
-                                           FROM json_each(
-                                               hop_activation.activation_payload_json,
-                                               '$.change_rows'
-                                           )
-                                           WHERE json_extract_string(
-                                               value, '$.action'
-                                           ) = 'addition'
-                                       ) AS hop_additions,
-                                       (
-                                           SELECT list_sort(list(UPPER(
-                                               json_extract_string(value, '$.ticker')
-                                           )))
-                                           FROM json_each(
-                                               hop_activation.activation_payload_json,
-                                               '$.change_rows'
-                                           )
-                                           WHERE json_extract_string(
-                                               value, '$.action'
-                                           ) = 'deletion'
-                                       ) AS hop_deletions,
-                                       (
-                                           SELECT list_sort(list(UPPER(
-                                               json_extract_string(value, '$')
-                                           )))
-                                           FROM json_each(
-                                               hop_activation.activation_payload_json,
-                                               '$.post_event_reconciliation.review.tickers'
-                                           )
-                                       ) AS hop_holdings
-                                   FROM chain_raw
-                                   JOIN universe_constituent_change_activations
-                                       AS hop_activation
-                                     ON hop_activation.activation_id =
-                                         chain_raw.activation_id
-                               ),
-                               receipt_before_tickers AS (
-                                   SELECT member.ticker
-                                   FROM universe_membership AS member
-                                   WHERE member.universe_id = attestation.universe_id
-                                     AND member.effective_start <=
-                                         attestation.requested_coverage_through
-                                     AND (
-                                         member.effective_end IS NULL
-                                         OR member.effective_end >
-                                             attestation.requested_coverage_through
-                                     )
-                                     AND member.ticker NOT IN (
-                                         SELECT json_extract_string(value, '$')
-                                         FROM json_each(
-                                             mismatch_detail_json,
-                                             '$.missing_from_component_snapshot'
-                                         )
-                                     )
-                                   UNION ALL
-                                   SELECT json_extract_string(value, '$')
-                                   FROM json_each(
-                                       mismatch_detail_json,
-                                       '$.unexpected_in_component_snapshot'
-                                   )
-                               )
-                               SELECT 1
-                               WHERE (SELECT COUNT(*) FROM chain_raw) > 0
-                                 AND (SELECT COUNT(*) FROM chain_hops)
-                                     = (SELECT COUNT(*) FROM chain_raw)
-                                 AND NOT EXISTS (
-                                     SELECT 1 FROM chain_hops
-                                     WHERE activation_status <> 'accepted'
-                                        OR activation_universe_id <>
-                                            attestation.universe_id
-                                        OR activation_policy_version NOT LIKE
-                                            'governed-sp500-constituent-activation.%'
-                                        OR json_effective_date <>
-                                            CAST(activation_effective_date AS VARCHAR)
-                                        OR json_extract_string(
-                                            activation_payload_json,
-                                            '$.post_event_reconciliation.source_url'
-                                        ) <> 'https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf/latest-holdings.csv'
-                                        OR json_extract_string(
-                                            activation_payload_json,
-                                            '$.post_event_reconciliation.review.fund'
-                                        ) <> 'IVV'
-                                        OR json_holdings_as_of <> json_extract_string(
-                                            activation_payload_json,
-                                            '$.post_event_reconciliation.review.as_of'
-                                        )
-                                        OR CAST(json_holdings_as_of AS DATE)
-                                            < activation_effective_date
-                                        OR CAST(json_holdings_as_of AS DATE)
-                                            > attestation.requested_coverage_through
-                                        OR json_extract_string(
-                                            activation_payload_json,
-                                            '$.receipt.before_member_set_sha256'
-                                        ) <> before_member_set_sha256
-                                        OR json_extract_string(
-                                            activation_payload_json,
-                                            '$.receipt.after_member_set_sha256'
-                                        ) <> after_member_set_sha256
-                                        OR len(list_filter(
-                                            hop_additions,
-                                            x -> NOT list_contains(hop_holdings, x)
-                                        )) > 0
-                                        OR len(list_filter(
-                                            hop_deletions,
-                                            x -> list_contains(hop_holdings, x)
-                                        )) > 0
-                                 )
-                                 AND NOT EXISTS (
-                                     SELECT 1 FROM chain_hops AS cur
-                                     JOIN chain_hops AS prev
-                                       ON cur.ordinality = prev.ordinality + 1
-                                     WHERE cur.before_member_set_sha256 <>
-                                         prev.after_member_set_sha256
-                                 )
-                                 AND (
-                                     SELECT before_member_set_sha256
-                                     FROM chain_hops WHERE ordinality = 0
-                                 ) = (
-                                     SELECT sha256(CAST(to_json(list_sort(
-                                         list(receipt_before_tickers.ticker)
-                                     )) AS VARCHAR))
-                                     FROM receipt_before_tickers
-                                 )
-                                 AND (
-                                     SELECT after_member_set_sha256
-                                     FROM chain_hops
-                                     ORDER BY ordinality DESC LIMIT 1
-                                 ) = (
-                                     SELECT sha256(CAST(to_json(list_sort(
-                                         list(member.ticker)
-                                     )) AS VARCHAR))
-                                     FROM universe_membership AS member
-                                     WHERE member.universe_id = attestation.universe_id
-                                       AND member.effective_start <=
-                                           attestation.requested_coverage_through
-                                       AND (
-                                           member.effective_end IS NULL
-                                           OR member.effective_end >
-                                               attestation.requested_coverage_through
-                                       )
-                                 )
-                                 AND attestation.component_set_sha256 = (
-                                     SELECT sha256(string_agg(
-                                         receipt_before_tickers.ticker,
-                                         chr(10) ORDER BY receipt_before_tickers.ticker
-                                     ))
-                                     FROM receipt_before_tickers
-                                 )
-                                 AND (
-                                     SELECT activation_id FROM chain_hops
-                                     ORDER BY ordinality DESC LIMIT 1
-                                 ) = json_extract_string(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.activation_id'
-                                 )
-                                 AND (
-                                     SELECT MIN(json_effective_date) FROM chain_hops
-                                 ) = json_extract_string(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.effective_date'
-                                 )
-                                 AND (
-                                     SELECT MAX(json_holdings_as_of) FROM chain_hops
-                                 ) = json_extract_string(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.holdings_as_of'
-                                 )
-                                 AND CAST(json_extract(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.lag_days'
-                                 ) AS INTEGER) = requested_coverage_through -
-                                     CAST(
-                                         (SELECT MIN(json_effective_date)
-                                          FROM chain_hops) AS DATE
-                                     )
-                                 AND (
-                                     SELECT list_sort(list(json_extract_string(
-                                         value, '$'
-                                     )))
-                                     FROM json_each(
-                                         mismatch_detail_json,
-                                         '$.missing_from_component_snapshot'
-                                     )
-                                 ) = json_extract(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.additions'
-                                 )::VARCHAR[]
-                                 AND (
-                                     SELECT list_sort(list(json_extract_string(
-                                         value, '$'
-                                     )))
-                                     FROM json_each(
-                                         mismatch_detail_json,
-                                         '$.unexpected_in_component_snapshot'
-                                     )
-                                 ) = json_extract(
-                                     mismatch_detail_json,
-                                     '$.accepted_activation_component_lag.deletions'
-                                 )::VARCHAR[]
-                           )
-                           OR membership_rows_extended <> reviewed_member_count
-                           OR security_rows_extended <> reviewed_member_count
-                           OR owner_rows_extended <> reviewed_member_count
-                           OR provider_rows_extended < reviewed_member_count
-                       )
-                   )
-                   OR (
-                       status = 'blocked_review_required'
-                       AND (
-                           membership_rows_extended <> 0
-                           OR security_rows_extended <> 0
-                           OR owner_rows_extended <> 0
-                           OR cik_rows_extended <> 0
-                           OR provider_rows_extended <> 0
-                       )
-                   )
-                """
-            )[0]["n"],
+            self._universe_attestation_invalid_row_count(),
             "fail",
             "Universe no-change attestations must retain consistent clocks, hashes, and counts.",
         )

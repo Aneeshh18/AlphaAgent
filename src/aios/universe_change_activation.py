@@ -2,9 +2,10 @@
 
 The automatic universe reviewer is intentionally allowed to certify only a
 no-change interval.  This module is the narrower human-approved path for one
-already-announced addition/deletion pair.  Preparation captures the entering
-security's exact source evidence, binds reviewed manifests and a verified
-backup, and publishes an immutable plan.  Activation replays every comparison
+already-announced official release: one or more balanced addition/deletion
+pairs that all take effect on the same date.  Preparation captures every
+entering security's exact source evidence, binds reviewed manifests and a
+verified backup, and publishes an immutable plan.  Activation replays every comparison
 and commits references, prices, coverage, and an append-only receipt in one
 DuckDB transaction.  It never mutates paper state or enables a broker route.
 """
@@ -56,8 +57,9 @@ from aios.universe_rollforward import (
 )
 
 ACTIVATION_PLAN_KIND = "aios.universe-change-activation-plan"
-ACTIVATION_PLAN_SCHEMA_VERSION = 1
-ACTIVATION_RECEIPT_SCHEMA_VERSION = "universe-change-activation-receipt.v1"
+ACTIVATION_PLAN_SCHEMA_VERSION = 2
+ACTIVATION_RECEIPT_SCHEMA_VERSION = "universe-change-activation-receipt.v2"
+LEGACY_ACTIVATION_RECEIPT_SCHEMA_VERSION = "universe-change-activation-receipt.v1"
 ACTIVATION_POLICY_VERSION = "governed-sp500-constituent-activation.v1"
 IVV_CAPTURE_PARSER_VERSION = "ishares-ivv-holdings-csv-capture-v1"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -162,7 +164,7 @@ def prepare_sp500_constituent_activation(
     application_version: str,
     actor: str,
     event_path: Path,
-    reference_stem: Path,
+    reference_stems: list[Path],
     official_release_url: str,
     expected_effective_date: date,
     expected_member_count: int = 503,
@@ -173,7 +175,7 @@ def prepare_sp500_constituent_activation(
     database = _under_root(root, database_path, label="analytical database")
     operations = _under_root(root, operations_database_path, label="operations database")
     normalized_actor = _required_actor(actor)
-    source_files = _source_files(root, event_path=event_path, reference_stem=reference_stem)
+    source_files = _source_files(root, event_path=event_path, reference_stems=reference_stems)
     events = load_universe_events_csv(
         source_files["event"], universe_id="sp500", require_official_sources=True
     )
@@ -182,12 +184,12 @@ def prepare_sp500_constituent_activation(
         official_release_url=official_release_url,
         expected_effective_date=expected_effective_date,
     )
-    addition_ticker = _addition_ticker(event_projection)
-    deletion_ticker = _deletion_ticker(event_projection)
-    reference = _load_reference_projection(
+    addition_tickers = _addition_tickers(event_projection)
+    deletion_tickers = _deletion_tickers(event_projection)
+    references = _load_reference_projections(
         source_files,
         expected_effective_date=expected_effective_date,
-        expected_ticker=addition_ticker,
+        expected_tickers=addition_tickers,
     )
     source_hashes = {
         label: {
@@ -198,9 +200,8 @@ def prepare_sp500_constituent_activation(
     }
 
     holdings_run_id = str(uuid4())
-    price_run_id = str(uuid4())
-    fundamental_run_id = str(uuid4())
     stage_started = datetime.now(UTC).replace(tzinfo=None)
+    entrants: list[dict[str, Any]] = []
     store = Store(database)
     try:
         holdings_payload = get_http().get_bytes(
@@ -221,10 +222,13 @@ def prepare_sp500_constituent_activation(
         holdings_as_of = date.fromisoformat(holdings["as_of"])
         if not expected_effective_date <= holdings_as_of <= date.today():
             raise ValueError("IVV reconciliation is not post-effective and current")
-        if addition_ticker not in holdings["tickers"] or deletion_ticker in holdings["tickers"]:
+        if any(ticker not in holdings["tickers"] for ticker in addition_tickers) or any(
+            ticker in holdings["tickers"] for ticker in deletion_tickers
+        ):
             raise ValueError(
-                f"IVV reconciliation does not confirm the {deletion_ticker}-to-"
-                f"{addition_ticker} event"
+                f"IVV reconciliation does not confirm the "
+                f"{'/'.join(deletion_tickers) or 'no-deletion'}-to-"
+                f"{'/'.join(addition_tickers)} event"
             )
         holdings_snapshot = _one_snapshot(
             store, holdings_run_id, "post_event_holdings_reconciliation"
@@ -239,97 +243,138 @@ def prepare_sp500_constituent_activation(
             finished_at=datetime.now(UTC).replace(tzinfo=None),
         )
 
-        mapping = reference["provider"]
-        assignment = {
-            "ticker": addition_ticker,
-            "effective_start": expected_effective_date,
-            "effective_end": date.fromisoformat(mapping["data_end"]),
-        }
-        raw_prices = fetch_provider_prices(
-            mapping["provider"],
-            mapping["provider_symbol"],
-            mapping["data_start"],
-            mapping["data_end"],
-            store=store,
-            ingest_run_id=price_run_id,
-            project_root=root,
-        )
-        price_rows = relabel_provider_price_rows(raw_prices, mapping, [assignment])
-        price_review = _validate_staged_prices(
-            price_rows,
-            ticker=addition_ticker,
-            start=date.fromisoformat(mapping["data_start"]),
-            end=date.fromisoformat(mapping["data_end"]),
-        )
-        if price_review["sha256"] != reference["review"]["price_payload_sha256"]:
-            raise ValueError(
-                f"staged {addition_ticker} price fingerprint changed from reviewed manifest"
+        for reference in references:
+            addition_ticker = reference["ticker"]
+            price_run_id = str(uuid4())
+            fundamental_run_id = str(uuid4())
+            mapping = reference["provider"]
+            assignment = {
+                "ticker": addition_ticker,
+                "effective_start": expected_effective_date,
+                "effective_end": date.fromisoformat(mapping["data_end"]),
+            }
+            raw_prices = fetch_provider_prices(
+                mapping["provider"],
+                mapping["provider_symbol"],
+                mapping["data_start"],
+                mapping["data_end"],
+                store=store,
+                ingest_run_id=price_run_id,
+                project_root=root,
             )
-        price_snapshot = _one_snapshot(store, price_run_id, f"prices:{addition_ticker}")
-        store.record_ingest(
-            run_id=price_run_id,
-            source="yfinance:reviewed-identity",
-            table_name="prices_staging",
-            rows_inserted=0,
-            rows_rejected=0,
-            status="success",
-            error=f"staged_for_atomic_activation:{len(price_rows)}",
-            started_at=stage_started,
-            finished_at=datetime.now(UTC).replace(tzinfo=None),
-            subject_type="security",
-            subject_id=reference["security_id"],
-        )
+            price_rows = relabel_provider_price_rows(raw_prices, mapping, [assignment])
+            price_review = _validate_staged_prices(
+                price_rows,
+                ticker=addition_ticker,
+                start=date.fromisoformat(mapping["data_start"]),
+                end=date.fromisoformat(mapping["data_end"]),
+            )
+            if price_review["sha256"] != reference["review"]["price_payload_sha256"]:
+                raise ValueError(
+                    f"staged {addition_ticker} price fingerprint changed from reviewed manifest"
+                )
+            price_snapshot = _one_snapshot(store, price_run_id, f"prices:{addition_ticker}")
+            store.record_ingest(
+                run_id=price_run_id,
+                source="yfinance:reviewed-identity",
+                table_name="prices_staging",
+                rows_inserted=0,
+                rows_rejected=0,
+                status="success",
+                error=f"staged_for_atomic_activation:{len(price_rows)}",
+                started_at=stage_started,
+                finished_at=datetime.now(UTC).replace(tzinfo=None),
+                subject_type="security",
+                subject_id=reference["security_id"],
+            )
 
-        fundamental_rows, fundamental_meta = extract_fundamentals(
-            addition_ticker,
-            int(reference["cik"]),
-            issuer_id=reference["issuer_id"],
-            security_id=reference["security_id"],
-            snapshot_store=store,
-            ingest_run_id=fundamental_run_id,
-            snapshot_project_root=root,
-            companyfacts_parser_version=COMPANYFACTS_LEGACY_PARSER_VERSION,
-        )
-        # Fundamentals for the entering member are always deferred to a separate
-        # governed review, whether or not the legacy parser produced ambiguous
-        # economic-key groups for this issuer specifically (it did for FERG; it
-        # need not for every future entrant). This activation stages identity and
-        # price evidence only and never commits fundamentals rows.
-        duplicate_groups = _duplicate_fundamental_groups(fundamental_rows)
-        submissions_snapshot = _one_snapshot(store, fundamental_run_id, "submissions")
-        submissions_payload = _read_staged_snapshot(
-            store=store,
-            project_root=root,
-            run_id=fundamental_run_id,
-            role="submissions",
-            snapshot=submissions_snapshot,
-        ).payload
-        try:
-            submissions_document = json.loads(submissions_payload)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                f"staged {addition_ticker} SEC submissions payload is invalid JSON"
-            ) from exc
-        if _sha256(submissions_document) != reference["review"]["sec_payload_sha256"]:
-            raise ValueError(
-                f"staged {addition_ticker} SEC identity payload changed from reviewed manifest"
+            fundamental_rows, fundamental_meta = extract_fundamentals(
+                addition_ticker,
+                int(reference["cik"]),
+                issuer_id=reference["issuer_id"],
+                security_id=reference["security_id"],
+                snapshot_store=store,
+                ingest_run_id=fundamental_run_id,
+                snapshot_project_root=root,
+                companyfacts_parser_version=COMPANYFACTS_LEGACY_PARSER_VERSION,
             )
-        companyfacts_snapshot = _one_snapshot(store, fundamental_run_id, "companyfacts")
-        store.record_ingest(
-            run_id=fundamental_run_id,
-            source="edgar:constituent-staging",
-            table_name="fundamentals_staging",
-            rows_inserted=0,
-            rows_rejected=len(fundamental_rows),
-            status="warning",
-            error=(
-                "fundamentals_pending: active parser produced "
-                f"{len(duplicate_groups)} ambiguous economic-key group(s)"
-            ),
-            started_at=stage_started,
-            finished_at=datetime.now(UTC).replace(tzinfo=None),
-            subject_type="issuer",
-            subject_id=reference["issuer_id"],
+            # Fundamentals for an entering member are always deferred to a
+            # separate governed review, whether or not the legacy parser
+            # produced ambiguous economic-key groups for this issuer
+            # specifically.  This activation stages identity and price
+            # evidence only and never commits fundamentals rows.
+            duplicate_groups = _duplicate_fundamental_groups(fundamental_rows)
+            submissions_snapshot = _one_snapshot(store, fundamental_run_id, "submissions")
+            submissions_payload = _read_staged_snapshot(
+                store=store,
+                project_root=root,
+                run_id=fundamental_run_id,
+                role="submissions",
+                snapshot=submissions_snapshot,
+            ).payload
+            try:
+                submissions_document = json.loads(submissions_payload)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(
+                    f"staged {addition_ticker} SEC submissions payload is invalid JSON"
+                ) from exc
+            if _sha256(submissions_document) != reference["review"]["sec_payload_sha256"]:
+                raise ValueError(
+                    f"staged {addition_ticker} SEC identity payload changed from reviewed manifest"
+                )
+            companyfacts_snapshot = _one_snapshot(store, fundamental_run_id, "companyfacts")
+            store.record_ingest(
+                run_id=fundamental_run_id,
+                source="edgar:constituent-staging",
+                table_name="fundamentals_staging",
+                rows_inserted=0,
+                rows_rejected=len(fundamental_rows),
+                status="warning",
+                error=(
+                    "fundamentals_pending: active parser produced "
+                    f"{len(duplicate_groups)} ambiguous economic-key group(s)"
+                ),
+                started_at=stage_started,
+                finished_at=datetime.now(UTC).replace(tzinfo=None),
+                subject_type="issuer",
+                subject_id=reference["issuer_id"],
+            )
+            entrants.append(
+                {
+                    "ticker": addition_ticker,
+                    "security_id": reference["security_id"],
+                    "issuer_id": reference["issuer_id"],
+                    "prices": {
+                        "run_id": price_run_id,
+                        "snapshot": price_snapshot,
+                        "review": price_review,
+                        "rows": _json_safe(price_rows),
+                    },
+                    "fundamentals": {
+                        "run_id": fundamental_run_id,
+                        "companyfacts_snapshot": companyfacts_snapshot,
+                        "submissions_snapshot": submissions_snapshot,
+                        "status": "fundamentals_pending",
+                        "extracted_rows": len(fundamental_rows),
+                        "duplicate_economic_key_groups": len(duplicate_groups),
+                        "duplicate_economic_keys_sha256": _sha256(duplicate_groups),
+                        "parser_rejections": {
+                            "future_period": int(
+                                fundamental_meta.get("rows_rejected_future_period") or 0
+                            ),
+                            "unsupported_context": int(
+                                fundamental_meta.get("rows_rejected_context") or 0
+                            ),
+                            "storage_conflict": int(
+                                fundamental_meta.get("rows_rejected_storage_conflict") or 0
+                            ),
+                        },
+                    },
+                }
+            )
+
+        aggregate_price_run_id, aggregate_fundamental_run_id = _aggregate_staging_runs(
+            store, entrants, stage_started=stage_started
         )
     finally:
         store.close()
@@ -370,34 +415,16 @@ def prepare_sp500_constituent_activation(
             "source_url": IVV_HOLDINGS_URL,
             "review": holdings,
         },
-        "prices": {
-            "run_id": price_run_id,
-            "snapshot": price_snapshot,
-            "review": price_review,
-            "rows": _json_safe(price_rows),
-        },
-        "fundamentals": {
-            "run_id": fundamental_run_id,
-            "companyfacts_snapshot": companyfacts_snapshot,
-            "submissions_snapshot": submissions_snapshot,
-            "status": "fundamentals_pending",
-            "extracted_rows": len(fundamental_rows),
-            "duplicate_economic_key_groups": len(duplicate_groups),
-            "duplicate_economic_keys_sha256": _sha256(duplicate_groups),
-            "parser_rejections": {
-                "future_period": int(fundamental_meta.get("rows_rejected_future_period") or 0),
-                "unsupported_context": int(fundamental_meta.get("rows_rejected_context") or 0),
-                "storage_conflict": int(
-                    fundamental_meta.get("rows_rejected_storage_conflict") or 0
-                ),
-            },
-        },
+        "price_run_id": aggregate_price_run_id,
+        "fundamental_run_id": aggregate_fundamental_run_id,
+        "entrants": entrants,
     }
+    price_rows_by_ticker = {entrant["ticker"]: entrant["prices"]["rows"] for entrant in entrants}
     prediction = _predict_after_state(
         backup=backup,
         base_plan=base_plan.payload,
-        reference=reference,
-        price_rows=_json_safe(price_rows),
+        references=references,
+        price_rows_by_ticker=price_rows_by_ticker,
         expected_member_count=expected_member_count,
     )
     activation_run_id = str(uuid4())
@@ -414,7 +441,7 @@ def prepare_sp500_constituent_activation(
         "base_plan": base_plan.payload,
         "source_files": source_hashes,
         "event_rows": event_projection,
-        "reference": reference,
+        "references": references,
         "stage_evidence": stage_evidence,
         "backup": {
             "path": backup.path.relative_to(root).as_posix(),
@@ -457,8 +484,50 @@ def prepare_sp500_constituent_activation(
         restore_files=drill.files,
         restore_raw_payloads=drill.raw_payloads,
         fundamental_status="fundamentals_pending",
-        price_rows=len(price_rows),
+        price_rows=sum(len(rows) for rows in price_rows_by_ticker.values()),
     )
+
+
+def _aggregate_staging_runs(
+    store: Store, entrants: list[dict[str, Any]], *, stage_started: datetime
+) -> tuple[str, str]:
+    """Return the price/fundamental run ids a receipt binds for these entrants.
+
+    One entrant keeps its own run ids exactly.  Several entrants get one extra
+    aggregate run each, with a single ingest outcome naming every child run, so
+    the receipt columns still resolve to exactly one staging outcome.
+    """
+
+    if len(entrants) == 1:
+        return entrants[0]["prices"]["run_id"], entrants[0]["fundamentals"]["run_id"]
+    finished = datetime.now(UTC).replace(tzinfo=None)
+    price_children = ",".join(entrant["prices"]["run_id"] for entrant in entrants)
+    fundamental_children = ",".join(entrant["fundamentals"]["run_id"] for entrant in entrants)
+    price_run_id = str(uuid4())
+    fundamental_run_id = str(uuid4())
+    store.record_ingest(
+        run_id=price_run_id,
+        source="yfinance:reviewed-identity",
+        table_name="prices_staging",
+        rows_inserted=0,
+        rows_rejected=0,
+        status="success",
+        error=f"staged_batch_for_atomic_activation:{price_children}",
+        started_at=stage_started,
+        finished_at=finished,
+    )
+    store.record_ingest(
+        run_id=fundamental_run_id,
+        source="edgar:constituent-staging",
+        table_name="fundamentals_staging",
+        rows_inserted=0,
+        rows_rejected=sum(int(entrant["fundamentals"]["extracted_rows"]) for entrant in entrants),
+        status="warning",
+        error=f"fundamentals_pending: staged_batch:{fundamental_children}",
+        started_at=stage_started,
+        finished_at=finished,
+    )
+    return price_run_id, fundamental_run_id
 
 
 def activate_sp500_constituent_change(
@@ -538,7 +607,10 @@ def verify_universe_change_activation_receipts(store: Store) -> None:
             raise RuntimeError("universe activation receipt is not canonical")
         if _sha256(payload) != row["activation_payload_sha256"]:
             raise RuntimeError("universe activation receipt payload hash is invalid")
-        if payload.get("schema_version") != ACTIVATION_RECEIPT_SCHEMA_VERSION:
+        if payload.get("schema_version") not in {
+            ACTIVATION_RECEIPT_SCHEMA_VERSION,
+            LEGACY_ACTIVATION_RECEIPT_SCHEMA_VERSION,
+        }:
             raise RuntimeError("universe activation receipt schema is unsupported")
         event_id = str(row["event_id"])
         if event_id in seen_events:
@@ -579,27 +651,60 @@ def verify_universe_change_activation_receipts(store: Store) -> None:
         _require_receipt_lineage(store, payload)
 
 
-def _require_receipt_lineage(store: Store, payload: dict[str, Any]) -> None:
-    receipt = payload["receipt"]
-    reference = payload.get("reference")
-    changes = payload.get("change_rows")
-    prices = payload.get("price_rows")
+def _receipt_entrants(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize legacy single-entrant (v1) and per-entrant (v2) receipt payloads."""
+
+    if payload.get("schema_version") == LEGACY_ACTIVATION_RECEIPT_SCHEMA_VERSION:
+        reference = payload.get("reference")
+        prices = payload.get("price_rows")
+        if not isinstance(reference, dict) or not isinstance(prices, list):
+            raise RuntimeError("universe activation receipt evidence is incomplete")
+        return [{"ticker": reference["ticker"], "reference": reference, "price_rows": prices}]
+    references = payload.get("references")
+    entrants = payload.get("entrants")
     if (
-        not isinstance(reference, dict)
-        or not isinstance(changes, list)
-        or not isinstance(prices, list)
+        not isinstance(references, list)
+        or not isinstance(entrants, list)
+        or not references
+        or len(references) != len(entrants)
     ):
         raise RuntimeError("universe activation receipt evidence is incomplete")
+    by_ticker = {str(item.get("ticker")): item for item in references if isinstance(item, dict)}
+    normalized: list[dict[str, Any]] = []
+    for entrant in entrants:
+        if not isinstance(entrant, dict):
+            raise RuntimeError("universe activation receipt evidence is incomplete")
+        reference = by_ticker.get(str(entrant.get("ticker")))
+        if reference is None or not isinstance(entrant.get("price_rows"), list):
+            raise RuntimeError("universe activation receipt evidence is incomplete")
+        normalized.append({**entrant, "reference": reference})
+    if len(by_ticker) != len(normalized):
+        raise RuntimeError("universe activation receipt evidence is incomplete")
+    return normalized
+
+
+def _require_receipt_lineage(store: Store, payload: dict[str, Any]) -> None:
+    receipt = payload["receipt"]
+    changes = payload.get("change_rows")
+    if not isinstance(changes, list):
+        raise RuntimeError("universe activation receipt evidence is incomplete")
+    entrants = _receipt_entrants(payload)
     if not store.query(
         "SELECT 1 FROM universe_coverage_attestations WHERE attestation_id = ?",
         (receipt["source_attestation_id"],),
     ):
         raise RuntimeError("universe activation source attestation is missing")
-    for run_id, table_name, status in (
+    runs = [
         (receipt["fundamental_run_id"], "fundamentals_staging", "warning"),
         (receipt["price_run_id"], "prices_staging", "success"),
         (receipt["activation_run_id"], "universe_constituent_change_activations", "success"),
-    ):
+    ]
+    for entrant in entrants:
+        if entrant.get("price_run_id"):
+            runs.append((entrant["price_run_id"], "prices_staging", "success"))
+        if entrant.get("fundamental_run_id"):
+            runs.append((entrant["fundamental_run_id"], "fundamentals_staging", "warning"))
+    for run_id, table_name, status in runs:
         outcomes = store.query(
             "SELECT * FROM ingest_log WHERE run_id = ? AND table_name = ?",
             (run_id, table_name),
@@ -608,92 +713,97 @@ def _require_receipt_lineage(store: Store, payload: dict[str, Any]) -> None:
             raise RuntimeError("universe activation ingest lineage is missing")
     additions = [item for item in changes if item.get("action") == "addition"]
     deletions = [item for item in changes if item.get("action") == "deletion"]
-    if len(additions) != 1 or len(deletions) != 1:
-        raise RuntimeError("universe activation receipt is not one replacement")
-    addition = additions[0]
-    deletion = deletions[0]
-    added = store.query(
-        """
-        SELECT security_id, effective_start, effective_end, known_date, source
-        FROM universe_membership
-        WHERE universe_id = ? AND ticker = ?
-          AND effective_start = CAST(? AS DATE)
-        """,
-        (receipt["universe_id"], addition["ticker"], receipt["effective_date"]),
-    )
-    if (
-        len(added) != 1
-        or str(added[0]["security_id"]) != reference["security_id"]
-        or str(added[0]["known_date"]) != receipt["announcement_date"]
-        or added[0]["effective_end"]
-        < date.fromisoformat(receipt["target_coverage_through"]) + timedelta(days=1)
-        or receipt["event_id"] not in str(added[0]["source"])
-    ):
-        raise RuntimeError("universe activation addition lineage is invalid")
-    removed = store.query(
-        """
-        SELECT effective_end, end_known_date, source
-        FROM universe_membership
-        WHERE universe_id = ? AND ticker = ?
-          AND effective_end = CAST(? AS DATE)
-        """,
-        (receipt["universe_id"], deletion["ticker"], receipt["effective_date"]),
-    )
-    if (
-        len(removed) != 1
-        or str(removed[0]["end_known_date"]) != receipt["announcement_date"]
-        or receipt["event_id"] not in str(removed[0]["source"])
-    ):
-        raise RuntimeError("universe activation deletion lineage is invalid")
-    stored_prices = store.query(
-        """
-        SELECT ticker, security_id, provider_symbol, date, open, high, low, close,
-               adj_close, volume, dividends, split_ratio, actions_complete,
-               close_split_adjusted, split_normalization_factor,
-               split_normalization_through, source
-        FROM prices
-        WHERE ticker = ? AND date >= CAST(? AS DATE) AND date < CAST(? AS DATE)
-        ORDER BY date
-        """,
-        (
-            addition["ticker"],
-            receipt["effective_date"],
-            (date.fromisoformat(receipt["target_coverage_through"]) + timedelta(days=1)),
-        ),
-    )
-    expected_price_keys = {
-        (
-            str(row["ticker"]),
-            str(row["security_id"]),
-            str(row["provider_symbol"]),
-            str(row["date"]),
+    if not additions or {item["ticker"] for item in additions} != {
+        entrant["ticker"] for entrant in entrants
+    }:
+        raise RuntimeError("universe activation receipt additions do not match its entrants")
+    for addition in additions:
+        entrant = next(item for item in entrants if item["ticker"] == addition["ticker"])
+        reference = entrant["reference"]
+        prices = entrant["price_rows"]
+        added = store.query(
+            """
+            SELECT security_id, effective_start, effective_end, known_date, source
+            FROM universe_membership
+            WHERE universe_id = ? AND ticker = ?
+              AND effective_start = CAST(? AS DATE)
+            """,
+            (receipt["universe_id"], addition["ticker"], receipt["effective_date"]),
         )
-        for row in prices
-    }
-    observed_price_keys = {
-        (
-            str(row["ticker"]),
-            str(row["security_id"]),
-            str(row["provider_symbol"]),
-            str(row["date"]),
+        if (
+            len(added) != 1
+            or str(added[0]["security_id"]) != reference["security_id"]
+            or str(added[0]["known_date"]) != receipt["announcement_date"]
+            or added[0]["effective_end"]
+            < date.fromisoformat(receipt["target_coverage_through"]) + timedelta(days=1)
+            or receipt["event_id"] not in str(added[0]["source"])
+        ):
+            raise RuntimeError("universe activation addition lineage is invalid")
+        stored_prices = store.query(
+            """
+            SELECT ticker, security_id, provider_symbol, date, open, high, low, close,
+                   adj_close, volume, dividends, split_ratio, actions_complete,
+                   close_split_adjusted, split_normalization_factor,
+                   split_normalization_through, source
+            FROM prices
+            WHERE ticker = ? AND date >= CAST(? AS DATE) AND date < CAST(? AS DATE)
+            ORDER BY date
+            """,
+            (
+                addition["ticker"],
+                receipt["effective_date"],
+                (date.fromisoformat(receipt["target_coverage_through"]) + timedelta(days=1)),
+            ),
         )
-        for row in stored_prices
-    }
-    if (
-        observed_price_keys != expected_price_keys
-        or len(stored_prices) != len(expected_price_keys)
-        or any(
-            row.get("close") is None
-            or float(row["close"]) <= 0
-            or row.get("actions_complete") is not True
-            or row.get("close_split_adjusted") is not True
-            or row.get("split_normalization_factor") is None
-            or float(row["split_normalization_factor"]) <= 0
-            or str(row.get("source")) not in {"yfinance", "yfinance:ohlc-envelope-v1"}
+        expected_price_keys = {
+            (
+                str(row["ticker"]),
+                str(row["security_id"]),
+                str(row["provider_symbol"]),
+                str(row["date"]),
+            )
+            for row in prices
+        }
+        observed_price_keys = {
+            (
+                str(row["ticker"]),
+                str(row["security_id"]),
+                str(row["provider_symbol"]),
+                str(row["date"]),
+            )
             for row in stored_prices
+        }
+        if (
+            observed_price_keys != expected_price_keys
+            or len(stored_prices) != len(expected_price_keys)
+            or any(
+                row.get("close") is None
+                or float(row["close"]) <= 0
+                or row.get("actions_complete") is not True
+                or row.get("close_split_adjusted") is not True
+                or row.get("split_normalization_factor") is None
+                or float(row["split_normalization_factor"]) <= 0
+                or str(row.get("source")) not in {"yfinance", "yfinance:ohlc-envelope-v1"}
+                for row in stored_prices
+            )
+        ):
+            raise RuntimeError("universe activation price identity coverage is invalid")
+    for deletion in deletions:
+        removed = store.query(
+            """
+            SELECT effective_end, end_known_date, source
+            FROM universe_membership
+            WHERE universe_id = ? AND ticker = ?
+              AND effective_end = CAST(? AS DATE)
+            """,
+            (receipt["universe_id"], deletion["ticker"], receipt["effective_date"]),
         )
-    ):
-        raise RuntimeError("universe activation price identity coverage is invalid")
+        if (
+            len(removed) != 1
+            or str(removed[0]["end_known_date"]) != receipt["announcement_date"]
+            or receipt["event_id"] not in str(removed[0]["source"])
+        ):
+            raise RuntimeError("universe activation deletion lineage is invalid")
 
 
 def _build_latest_base_plan(
@@ -786,7 +896,7 @@ def _apply_activation_transaction(
         store=store,
         universe_id="sp500",
         coverage_through=prior,
-        expected_member_count=int(plan["expected_after"]["member_count"]),
+        expected_member_count=int(base["before_state"]["member_count"]),
     )
     if before.state_sha256 != base["before_state_sha256"]:
         raise ValueError("universe activation CAS rejected changed reference state")
@@ -801,8 +911,8 @@ def _apply_activation_transaction(
         counts = _mutate_reference_state(
             store=store,
             base_plan=base,
-            reference=plan["reference"],
-            price_rows=plan["stage_evidence"]["prices"]["rows"],
+            references=plan["references"],
+            price_rows_by_ticker=_plan_price_rows(plan),
         )
         after = capture_universe_change_state(
             store=store,
@@ -825,8 +935,8 @@ def _apply_activation_transaction(
             "event_id": plan["event_id"],
             "plan_sha256": plan_sha256,
             "activation_run_id": plan["activation_run_id"],
-            "fundamental_run_id": plan["stage_evidence"]["fundamentals"]["run_id"],
-            "price_run_id": plan["stage_evidence"]["prices"]["run_id"],
+            "fundamental_run_id": plan["stage_evidence"]["fundamental_run_id"],
+            "price_run_id": plan["stage_evidence"]["price_run_id"],
             "source_attestation_id": base["source_attestation_id"],
             "universe_id": "sp500",
             "announcement_date": base["announcement_date"],
@@ -853,9 +963,20 @@ def _apply_activation_transaction(
             "schema_version": ACTIVATION_RECEIPT_SCHEMA_VERSION,
             "receipt": receipt_projection,
             "change_rows": base["change_rows"],
-            "reference": plan["reference"],
-            "price_rows": plan["stage_evidence"]["prices"]["rows"],
-            "fundamentals": plan["stage_evidence"]["fundamentals"],
+            "official_release_url": base["official_release_url"],
+            "deferred_changes": base.get("deferred_changes", []),
+            "references": plan["references"],
+            "entrants": [
+                {
+                    "ticker": entrant["ticker"],
+                    "security_id": entrant["security_id"],
+                    "price_run_id": entrant["prices"]["run_id"],
+                    "fundamental_run_id": entrant["fundamentals"]["run_id"],
+                    "price_rows": entrant["prices"]["rows"],
+                    "fundamentals": entrant["fundamentals"],
+                }
+                for entrant in plan["stage_evidence"]["entrants"]
+            ],
             "post_event_reconciliation": plan["stage_evidence"]["holdings"],
             "counts": counts,
             "safety": {
@@ -905,8 +1026,8 @@ def _apply_activation_transaction(
                 plan_sha256,
                 _sha256(activation_payload),
                 plan["activation_run_id"],
-                plan["stage_evidence"]["fundamentals"]["run_id"],
-                plan["stage_evidence"]["prices"]["run_id"],
+                plan["stage_evidence"]["fundamental_run_id"],
+                plan["stage_evidence"]["price_run_id"],
                 base["source_attestation_id"],
                 "sp500",
                 base["announcement_date"],
@@ -944,27 +1065,47 @@ def _apply_activation_transaction(
     )
 
 
+def _plan_price_rows(plan: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    return {
+        entrant["ticker"]: entrant["prices"]["rows"]
+        for entrant in plan["stage_evidence"]["entrants"]
+    }
+
+
+def _placeholders(values: list[Any]) -> str:
+    return ",".join("?" for _ in values)
+
+
 def _mutate_reference_state(
     *,
     store: Store,
     base_plan: dict[str, Any],
-    reference: dict[str, Any],
-    price_rows: list[dict[str, Any]],
+    references: list[dict[str, Any]],
+    price_rows_by_ticker: dict[str, list[dict[str, Any]]],
 ) -> dict[str, int]:
     changes = base_plan["change_rows"]
-    additions = [row for row in changes if row["action"] == "addition"]
-    deletions = [row for row in changes if row["action"] == "deletion"]
-    if len(additions) != 1 or len(deletions) != 1:
-        raise ValueError("atomic activation supports one addition and one deletion")
-    addition, deletion = additions[0], deletions[0]
+    additions = sorted(
+        (row for row in changes if row["action"] == "addition"), key=lambda row: row["ticker"]
+    )
+    deletions = sorted(
+        (row for row in changes if row["action"] == "deletion"), key=lambda row: row["ticker"]
+    )
+    if not additions:
+        raise ValueError("atomic activation requires at least one addition")
+    reference_by_ticker = {reference["ticker"]: reference for reference in references}
+    if set(reference_by_ticker) != {row["ticker"] for row in additions} or len(
+        reference_by_ticker
+    ) != len(references):
+        raise ValueError("entering references do not match the official additions")
     prior = date.fromisoformat(base_plan["prior_coverage_through"])
     target = date.fromisoformat(base_plan["requested_coverage_through"])
     effective = date.fromisoformat(base_plan["effective_date"])
     announcement = date.fromisoformat(base_plan["announcement_date"])
     old_boundary = prior + timedelta(days=1)
     new_boundary = target + timedelta(days=1)
-    if date.fromisoformat(reference["provider"]["data_end"]) != new_boundary:
-        raise ValueError("entering reference interval does not reach target coverage")
+    for reference in references:
+        if date.fromisoformat(reference["provider"]["data_end"]) != new_boundary:
+            raise ValueError("entering reference interval does not reach target coverage")
     before = capture_universe_change_state(
         store=store,
         universe_id="sp500",
@@ -972,101 +1113,156 @@ def _mutate_reference_state(
         expected_member_count=int(base_plan["before_state"]["member_count"]),
     )
     members = before.payload["members"]
-    deleted = [row for row in members if row["ticker"] == deletion["ticker"]]
-    if len(deleted) != 1:
+    deleted_tickers = [row["ticker"] for row in deletions]
+    deleted = [row for row in members if row["ticker"] in set(deleted_tickers)]
+    if len(deleted) != len(deleted_tickers):
         raise ValueError("official deletion no longer identifies one current member")
-    deleted_security = deleted[0]["security_id"]
+    deleted_securities = sorted(row["security_id"] for row in deleted)
     unchanged_security = sorted(
-        row["security_id"] for row in members if row["ticker"] != deletion["ticker"]
+        row["security_id"] for row in members if row["ticker"] not in set(deleted_tickers)
     )
     owners = {row["security_id"]: row["issuer_id"] for row in before.payload["security_issuers"]}
     unchanged_issuers = sorted({owners[security] for security in unchanged_security})
-    deleted_issuer = owners[deleted_security]
+    deleted_issuers = sorted({owners[security] for security in deleted_securities})
+    only_deleted_issuers = [issuer for issuer in deleted_issuers if issuer not in unchanged_issuers]
     marker = f"|constituent-event:{base_plan['event_id']}"
-    if store.query(
-        """
-        SELECT security_id AS id FROM security_master WHERE security_id = ?
-        UNION ALL SELECT issuer_id FROM issuer_master WHERE issuer_id = ?
-        UNION ALL SELECT ticker FROM universe_membership
-          WHERE universe_id = 'sp500' AND ticker = ? AND effective_start >= CAST(? AS DATE)
-        """,
-        (
-            reference["security_id"],
-            reference["issuer_id"],
-            addition["ticker"],
-            effective.isoformat(),
-        ),
-    ):
-        raise ValueError("entering reference already exists or activation is partial")
+
+    reentrant: dict[str, bool] = {}
+    for reference in references:
+        ticker = reference["ticker"]
+        if store.query(
+            """
+            SELECT ticker FROM universe_membership
+            WHERE universe_id = 'sp500' AND ticker = ?
+              AND (effective_end IS NULL OR effective_end >= CAST(? AS DATE))
+            """,
+            (ticker, old_boundary.isoformat()),
+        ):
+            raise ValueError("entering reference already exists or activation is partial")
+        known_security = store.query(
+            "SELECT canonical_ticker FROM security_master WHERE security_id = ?",
+            (reference["security_id"],),
+        )
+        known_issuer = store.query(
+            "SELECT 1 FROM issuer_master WHERE issuer_id = ?", (reference["issuer_id"],)
+        )
+        if bool(known_security) != bool(known_issuer):
+            raise ValueError("entering reference already exists or activation is partial")
+        if known_security:
+            # A security returning to the index keeps its immutable identity;
+            # only its new dated intervals are added.  Prove the stored
+            # identity is the same company before reusing it.
+            previous_owner = store.query(
+                """
+                SELECT issuer_id FROM security_issuer_assignments
+                WHERE security_id = ? ORDER BY effective_start DESC LIMIT 1
+                """,
+                (reference["security_id"],),
+            )
+            previous_ciks = store.query(
+                "SELECT DISTINCT cik FROM issuer_cik_history WHERE issuer_id = ?",
+                (reference["issuer_id"],),
+            )
+            if (
+                str(known_security[0]["canonical_ticker"]) != ticker
+                or not previous_owner
+                or str(previous_owner[0]["issuer_id"]) != reference["issuer_id"]
+                or {str(row["cik"]) for row in previous_ciks} != {str(reference["cik"])}
+            ):
+                raise ValueError("returning security identity differs from the reviewed reference")
+            for table, id_column, id_value, end_column in (
+                ("issuer_cik_history", "issuer_id", reference["issuer_id"], "effective_end"),
+                (
+                    "security_issuer_assignments",
+                    "security_id",
+                    reference["security_id"],
+                    "effective_end",
+                ),
+                ("provider_symbol_history", "security_id", reference["security_id"], "data_end"),
+            ):
+                if store.query(
+                    f"SELECT 1 FROM {table} WHERE {id_column} = ? "
+                    f"AND ({end_column} IS NULL OR {end_column} >= CAST(? AS DATE))",
+                    (id_value, old_boundary.isoformat()),
+                ):
+                    raise ValueError("returning security has an overlapping reference interval")
+        reentrant[ticker] = bool(known_security)
 
     counts: dict[str, int] = {}
 
     def update_count(name: str, sql: str, params: tuple[Any, ...]) -> None:
         counts[name] = int(store.execute(sql, params).fetchone()[0])
 
+    deleted_marks = _placeholders(deleted_tickers)
+    keep_clause = f"AND ticker NOT IN ({deleted_marks})" if deleted_tickers else ""
     update_count(
         "membership_extended",
-        """
+        f"""
         UPDATE universe_membership
         SET effective_end = CAST(? AS DATE), end_known_date = CAST(? AS DATE),
             source = source || ?, fetched_at = now()
-        WHERE universe_id = 'sp500' AND ticker <> ?
+        WHERE universe_id = 'sp500' {keep_clause}
           AND effective_end = CAST(? AS DATE) AND end_known_date = CAST(? AS DATE)
         """,
         (
             new_boundary.isoformat(),
             target.isoformat(),
             marker,
-            deletion["ticker"],
-            old_boundary.isoformat(),
-            prior.isoformat(),
-        ),
-    )
-    update_count(
-        "membership_deleted",
-        """
-        UPDATE universe_membership
-        SET effective_end = CAST(? AS DATE), end_known_date = CAST(? AS DATE),
-            source = source || ?, fetched_at = now()
-        WHERE universe_id = 'sp500' AND ticker = ? AND security_id = ?
-          AND effective_end = CAST(? AS DATE) AND end_known_date = CAST(? AS DATE)
-        """,
-        (
-            effective.isoformat(),
-            announcement.isoformat(),
-            marker,
-            deletion["ticker"],
-            deleted_security,
+            *deleted_tickers,
             old_boundary.isoformat(),
             prior.isoformat(),
         ),
     )
     update_count(
         "identity_extended",
-        """
+        f"""
         UPDATE security_identity_assignments
         SET effective_end = CAST(? AS DATE), source = source || ?, fetched_at = now()
-        WHERE universe_id = 'sp500' AND ticker <> ?
+        WHERE universe_id = 'sp500' {keep_clause}
           AND effective_end = CAST(? AS DATE)
         """,
-        (new_boundary.isoformat(), marker, deletion["ticker"], old_boundary.isoformat()),
+        (new_boundary.isoformat(), marker, *deleted_tickers, old_boundary.isoformat()),
     )
-    update_count(
-        "identity_deleted",
-        """
-        UPDATE security_identity_assignments
-        SET effective_end = CAST(? AS DATE), source = source || ?, fetched_at = now()
-        WHERE universe_id = 'sp500' AND ticker = ? AND security_id = ?
-          AND effective_end = CAST(? AS DATE)
-        """,
-        (
-            effective.isoformat(),
-            marker,
-            deletion["ticker"],
-            deleted_security,
-            old_boundary.isoformat(),
-        ),
-    )
+    counts["membership_deleted"] = 0
+    counts["identity_deleted"] = 0
+    if deleted_tickers:
+        update_count(
+            "membership_deleted",
+            f"""
+            UPDATE universe_membership
+            SET effective_end = CAST(? AS DATE), end_known_date = CAST(? AS DATE),
+                source = source || ?, fetched_at = now()
+            WHERE universe_id = 'sp500' AND ticker IN ({deleted_marks})
+              AND security_id IN ({_placeholders(deleted_securities)})
+              AND effective_end = CAST(? AS DATE) AND end_known_date = CAST(? AS DATE)
+            """,
+            (
+                effective.isoformat(),
+                announcement.isoformat(),
+                marker,
+                *deleted_tickers,
+                *deleted_securities,
+                old_boundary.isoformat(),
+                prior.isoformat(),
+            ),
+        )
+        update_count(
+            "identity_deleted",
+            f"""
+            UPDATE security_identity_assignments
+            SET effective_end = CAST(? AS DATE), source = source || ?, fetched_at = now()
+            WHERE universe_id = 'sp500' AND ticker IN ({deleted_marks})
+              AND security_id IN ({_placeholders(deleted_securities)})
+              AND effective_end = CAST(? AS DATE)
+            """,
+            (
+                effective.isoformat(),
+                marker,
+                *deleted_tickers,
+                *deleted_securities,
+                old_boundary.isoformat(),
+            ),
+        )
     counts["owner_extended"] = _extend_ids(
         store,
         table="security_issuer_assignments",
@@ -1080,7 +1276,7 @@ def _mutate_reference_state(
         store,
         table="security_issuer_assignments",
         id_column="security_id",
-        ids=[deleted_security],
+        ids=deleted_securities,
         end_column="effective_end",
         old_end=old_boundary,
         new_end=effective,
@@ -1094,18 +1290,14 @@ def _mutate_reference_state(
         old_end=old_boundary,
         new_end=new_boundary,
     )
-    counts["cik_deleted"] = (
-        0
-        if deleted_issuer in unchanged_issuers
-        else _extend_ids(
-            store,
-            table="issuer_cik_history",
-            id_column="issuer_id",
-            ids=[deleted_issuer],
-            end_column="effective_end",
-            old_end=old_boundary,
-            new_end=effective,
-        )
+    counts["cik_deleted"] = _extend_ids(
+        store,
+        table="issuer_cik_history",
+        id_column="issuer_id",
+        ids=only_deleted_issuers,
+        end_column="effective_end",
+        old_end=old_boundary,
+        new_end=effective,
     )
     counts["provider_extended"] = _extend_ids(
         store,
@@ -1120,194 +1312,228 @@ def _mutate_reference_state(
         store,
         table="provider_symbol_history",
         id_column="security_id",
-        ids=[deleted_security],
+        ids=deleted_securities,
         end_column="data_end",
         old_end=old_boundary,
         new_end=effective,
     )
     expected_counts = {
-        "membership_extended": len(members) - 1,
-        "membership_deleted": 1,
-        "identity_extended": len(members) - 1,
-        "identity_deleted": 1,
+        "membership_extended": len(members) - len(deleted),
+        "membership_deleted": len(deleted),
+        "identity_extended": len(members) - len(deleted),
+        "identity_deleted": len(deleted),
         "owner_extended": len(unchanged_security),
-        "owner_deleted": 1,
+        "owner_deleted": len(deleted_securities),
         "cik_extended": len(unchanged_issuers),
-        "cik_deleted": 0 if deleted_issuer in unchanged_issuers else 1,
+        "cik_deleted": len(only_deleted_issuers),
         "provider_extended": sum(
             row["security_id"] in unchanged_security for row in before.payload["provider_symbols"]
         ),
         "provider_deleted": sum(
-            row["security_id"] == deleted_security for row in before.payload["provider_symbols"]
+            row["security_id"] in deleted_securities for row in before.payload["provider_symbols"]
         ),
     }
     if counts != expected_counts:
         raise ValueError(f"constituent interval update count mismatch: {counts}")
 
-    issuer = reference["issuer"]
-    provider = reference["provider"]
-    security_id = reference["security_id"]
-    issuer_id = reference["issuer_id"]
+    new_security_count = 0
+    new_issuer_count = 0
+    price_rows_added = 0
+    price_rows_replaced = 0
     event_source = base_plan["official_release_url"] + marker
-    store.execute(
-        """
-        INSERT INTO universe_membership
-        (universe_id, ticker, security_id, effective_start, effective_end,
-         known_date, end_known_date, source, fetched_at)
-        VALUES ('sp500', ?, ?, CAST(? AS DATE), CAST(? AS DATE),
-                CAST(? AS DATE), CAST(? AS DATE), ?, now())
-        """,
-        (
-            addition["ticker"],
-            security_id,
-            effective.isoformat(),
-            new_boundary.isoformat(),
-            announcement.isoformat(),
-            target.isoformat(),
-            event_source,
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO security_master
-        (security_id, canonical_ticker, security_type, identity_status, source,
-         created_at, last_updated)
-        VALUES (?, ?, 'common_stock', 'bounded_ticker', ?, now(), now())
-        """,
-        (security_id, addition["ticker"], event_source),
-    )
-    store.execute(
-        """
-        INSERT INTO security_identity_assignments
-        (universe_id, ticker, effective_start, effective_end, security_id,
-         known_date, identity_status, source, fetched_at)
-        VALUES ('sp500', ?, CAST(? AS DATE), CAST(? AS DATE), ?,
-                CAST(? AS DATE), 'bounded_ticker', ?, now())
-        """,
-        (
-            addition["ticker"],
-            effective.isoformat(),
-            new_boundary.isoformat(),
-            security_id,
-            announcement.isoformat(),
-            event_source,
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO issuer_master
-        (issuer_id, canonical_name, canonical_ticker, source, created_at, last_updated)
-        VALUES (?, ?, ?, ?, now(), now())
-        """,
-        (
-            issuer_id,
-            issuer["canonical_name"],
-            issuer["canonical_ticker"],
-            issuer["source"],
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO issuer_cik_history
-        (issuer_id, cik, effective_start, effective_end, verified_date, source, fetched_at)
-        VALUES (?, ?, CAST(? AS DATE), CAST(? AS DATE), CAST(? AS DATE), ?, now())
-        """,
-        (
-            issuer_id,
-            reference["cik"],
-            issuer["effective_start"],
-            issuer["effective_end"],
-            issuer["verified_date"],
-            issuer["source"],
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO security_issuer_assignments
-        (security_id, issuer_id, effective_start, effective_end, verified_date,
-         source, fetched_at)
-        VALUES (?, ?, CAST(? AS DATE), CAST(? AS DATE), CAST(? AS DATE), ?, now())
-        """,
-        (
-            security_id,
-            issuer_id,
-            reference["owner"]["effective_start"],
-            reference["owner"]["effective_end"],
-            reference["owner"]["verified_date"],
-            reference["owner"]["source"],
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO provider_symbol_history
-        (provider, provider_symbol, security_id, data_start, data_end,
-         mapping_status, verified_date, source, fetched_at)
-        VALUES (?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), 'verified',
-                CAST(? AS DATE), ?, now())
-        """,
-        (
-            provider["provider"],
-            provider["provider_symbol"],
-            security_id,
-            provider["data_start"],
-            provider["data_end"],
-            provider["verified_date"],
-            provider["source"],
-        ),
-    )
-    store.execute(
-        """
-        INSERT INTO securities
-        (ticker, cik, name, is_active, first_seen, last_updated)
-        VALUES (?, ?, ?, TRUE, now(), now())
-        ON CONFLICT (ticker) DO NOTHING
-        """,
-        (addition["ticker"], int(reference["cik"]), issuer["canonical_name"]),
-    )
-    for row in price_rows:
+    for addition in additions:
+        reference = reference_by_ticker[addition["ticker"]]
+        price_rows = price_rows_by_ticker[addition["ticker"]]
+        issuer = reference["issuer"]
+        provider = reference["provider"]
+        security_id = reference["security_id"]
+        issuer_id = reference["issuer_id"]
         store.execute(
             """
-            INSERT INTO prices
-            (ticker, security_id, provider_symbol, date, open, high, low, close,
-             adj_close, volume, dividends, split_ratio, actions_complete,
-             close_split_adjusted, split_normalization_factor,
-             split_normalization_through, source, fetched_at)
-            VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    CAST(? AS DATE), ?, now())
+            INSERT INTO universe_membership
+            (universe_id, ticker, security_id, effective_start, effective_end,
+             known_date, end_known_date, source, fetched_at)
+            VALUES ('sp500', ?, ?, CAST(? AS DATE), CAST(? AS DATE),
+                    CAST(? AS DATE), CAST(? AS DATE), ?, now())
             """,
-            tuple(
-                row.get(field)
-                for field in (
-                    "ticker",
-                    "security_id",
-                    "provider_symbol",
-                    "date",
-                    "open",
-                    "high",
-                    "low",
-                    "close",
-                    "adj_close",
-                    "volume",
-                    "dividends",
-                    "split_ratio",
-                    "actions_complete",
-                    "close_split_adjusted",
-                    "split_normalization_factor",
-                    "split_normalization_through",
-                    "source",
-                )
+            (
+                addition["ticker"],
+                security_id,
+                effective.isoformat(),
+                new_boundary.isoformat(),
+                announcement.isoformat(),
+                target.isoformat(),
+                event_source,
             ),
         )
+        if not reentrant[addition["ticker"]]:
+            store.execute(
+                """
+                INSERT INTO security_master
+                (security_id, canonical_ticker, security_type, identity_status, source,
+                 created_at, last_updated)
+                VALUES (?, ?, 'common_stock', 'bounded_ticker', ?, now(), now())
+                """,
+                (security_id, addition["ticker"], event_source),
+            )
+            new_security_count += 1
+        store.execute(
+            """
+            INSERT INTO security_identity_assignments
+            (universe_id, ticker, effective_start, effective_end, security_id,
+             known_date, identity_status, source, fetched_at)
+            VALUES ('sp500', ?, CAST(? AS DATE), CAST(? AS DATE), ?,
+                    CAST(? AS DATE), 'bounded_ticker', ?, now())
+            """,
+            (
+                addition["ticker"],
+                effective.isoformat(),
+                new_boundary.isoformat(),
+                security_id,
+                announcement.isoformat(),
+                event_source,
+            ),
+        )
+        if not reentrant[addition["ticker"]]:
+            store.execute(
+                """
+                INSERT INTO issuer_master
+                (issuer_id, canonical_name, canonical_ticker, source, created_at, last_updated)
+                VALUES (?, ?, ?, ?, now(), now())
+                """,
+                (
+                    issuer_id,
+                    issuer["canonical_name"],
+                    issuer["canonical_ticker"],
+                    issuer["source"],
+                ),
+            )
+            new_issuer_count += 1
+        store.execute(
+            """
+            INSERT INTO issuer_cik_history
+            (issuer_id, cik, effective_start, effective_end, verified_date, source, fetched_at)
+            VALUES (?, ?, CAST(? AS DATE), CAST(? AS DATE), CAST(? AS DATE), ?, now())
+            """,
+            (
+                issuer_id,
+                reference["cik"],
+                issuer["effective_start"],
+                issuer["effective_end"],
+                issuer["verified_date"],
+                issuer["source"],
+            ),
+        )
+        store.execute(
+            """
+            INSERT INTO security_issuer_assignments
+            (security_id, issuer_id, effective_start, effective_end, verified_date,
+             source, fetched_at)
+            VALUES (?, ?, CAST(? AS DATE), CAST(? AS DATE), CAST(? AS DATE), ?, now())
+            """,
+            (
+                security_id,
+                issuer_id,
+                reference["owner"]["effective_start"],
+                reference["owner"]["effective_end"],
+                reference["owner"]["verified_date"],
+                reference["owner"]["source"],
+            ),
+        )
+        store.execute(
+            """
+            INSERT INTO provider_symbol_history
+            (provider, provider_symbol, security_id, data_start, data_end,
+             mapping_status, verified_date, source, fetched_at)
+            VALUES (?, ?, ?, CAST(? AS DATE), CAST(? AS DATE), 'verified',
+                    CAST(? AS DATE), ?, now())
+            """,
+            (
+                provider["provider"],
+                provider["provider_symbol"],
+                security_id,
+                provider["data_start"],
+                provider["data_end"],
+                provider["verified_date"],
+                provider["source"],
+            ),
+        )
+        store.execute(
+            """
+            INSERT INTO securities
+            (ticker, cik, name, is_active, first_seen, last_updated)
+            VALUES (?, ?, ?, TRUE, now(), now())
+            ON CONFLICT (ticker) DO NOTHING
+            """,
+            (addition["ticker"], int(reference["cik"]), issuer["canonical_name"]),
+        )
+        stray = store.query(
+            """
+            SELECT date, security_id FROM prices
+            WHERE ticker = ? AND date >= CAST(? AS DATE) AND date < CAST(? AS DATE)
+            """,
+            (addition["ticker"], effective.isoformat(), new_boundary.isoformat()),
+        )
+        if any(row["security_id"] is not None for row in stray):
+            raise ValueError("entering prices already exist under a governed identity")
+        if stray:
+            # Ungoverned rows (no security identity) fetched ahead of the
+            # event are replaced by the exact reviewed staged prices.
+            store.execute(
+                """
+                DELETE FROM prices
+                WHERE ticker = ? AND security_id IS NULL
+                  AND date >= CAST(? AS DATE) AND date < CAST(? AS DATE)
+                """,
+                (addition["ticker"], effective.isoformat(), new_boundary.isoformat()),
+            )
+            price_rows_replaced += len(stray)
+        for row in price_rows:
+            store.execute(
+                """
+                INSERT INTO prices
+                (ticker, security_id, provider_symbol, date, open, high, low, close,
+                 adj_close, volume, dividends, split_ratio, actions_complete,
+                 close_split_adjusted, split_normalization_factor,
+                 split_normalization_through, source, fetched_at)
+                VALUES (?, ?, ?, CAST(? AS DATE), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        CAST(? AS DATE), ?, now())
+                """,
+                tuple(
+                    row.get(field)
+                    for field in (
+                        "ticker",
+                        "security_id",
+                        "provider_symbol",
+                        "date",
+                        "open",
+                        "high",
+                        "low",
+                        "close",
+                        "adj_close",
+                        "volume",
+                        "dividends",
+                        "split_ratio",
+                        "actions_complete",
+                        "close_split_adjusted",
+                        "split_normalization_factor",
+                        "split_normalization_through",
+                        "source",
+                    )
+                ),
+            )
+        price_rows_added += len(price_rows)
     counts.update(
         {
-            "membership_added": 1,
-            "identity_added": 1,
-            "security_master_added": 1,
-            "issuer_added": 1,
-            "cik_added": 1,
-            "owner_added": 1,
-            "provider_added": 1,
-            "price_rows_added": len(price_rows),
+            "membership_added": len(additions),
+            "identity_added": len(additions),
+            "security_master_added": new_security_count,
+            "issuer_added": new_issuer_count,
+            "cik_added": len(additions),
+            "owner_added": len(additions),
+            "provider_added": len(additions),
+            "price_rows_added": price_rows_added,
+            "price_rows_replaced": price_rows_replaced,
             "fundamental_rows_added": 0,
         }
     )
@@ -1347,8 +1573,8 @@ def _predict_after_state(
     *,
     backup: BackupResult,
     base_plan: dict[str, Any],
-    reference: dict[str, Any],
-    price_rows: list[dict[str, Any]],
+    references: list[dict[str, Any]],
+    price_rows_by_ticker: dict[str, list[dict[str, Any]]],
     expected_member_count: int,
 ) -> dict[str, Any]:
     manifest = json.loads((backup.path / "manifest.json").read_text(encoding="utf-8"))
@@ -1363,15 +1589,15 @@ def _predict_after_state(
                 store=store,
                 universe_id="sp500",
                 coverage_through=prior,
-                expected_member_count=expected_member_count,
+                expected_member_count=int(base_plan["before_state"]["member_count"]),
             )
             store.execute("BEGIN TRANSACTION")
             try:
                 counts = _mutate_reference_state(
                     store=store,
                     base_plan=base_plan,
-                    reference=reference,
-                    price_rows=price_rows,
+                    references=references,
+                    price_rows_by_ticker=price_rows_by_ticker,
                 )
                 after = capture_universe_change_state(
                     store=store,
@@ -1385,7 +1611,7 @@ def _predict_after_state(
                 store=store,
                 universe_id="sp500",
                 coverage_through=prior,
-                expected_member_count=expected_member_count,
+                expected_member_count=int(base_plan["before_state"]["member_count"]),
             )
             if restored.state_sha256 != before.state_sha256:
                 raise RuntimeError("disposable activation rollback did not restore state")
@@ -1446,7 +1672,7 @@ def _verify_live_cas(root: Path, database: Path, plan: dict[str, Any]) -> None:
             store=store,
             universe_id="sp500",
             coverage_through=date.fromisoformat(base["prior_coverage_through"]),
-            expected_member_count=int(plan["expected_after"]["member_count"]),
+            expected_member_count=int(base["before_state"]["member_count"]),
         )
         if current.state_sha256 != base["before_state_sha256"]:
             raise ValueError("activation CAS rejected changed universe references")
@@ -1480,32 +1706,42 @@ def _verify_stage_evidence(store: Store, root: Path, plan: dict[str, Any]) -> No
     )
     if parse_ivv_holdings(verified.payload) != holdings["review"]:
         raise ValueError("post-event IVV evidence changed from the plan")
-    for kind, run_id, table_name, status in (
-        ("prices", stage["prices"]["run_id"], "prices_staging", "success"),
-        (
-            "fundamentals",
-            stage["fundamentals"]["run_id"],
-            "fundamentals_staging",
-            "warning",
-        ),
-    ):
+    entrants = stage["entrants"]
+    if not entrants:
+        raise ValueError("activation plan stages no entering security")
+    runs = {
+        ("prices", stage["price_run_id"], "prices_staging", "success"),
+        ("fundamentals", stage["fundamental_run_id"], "fundamentals_staging", "warning"),
+    }
+    for entrant in entrants:
+        runs.add(("prices", entrant["prices"]["run_id"], "prices_staging", "success"))
+        runs.add(
+            (
+                "fundamentals",
+                entrant["fundamentals"]["run_id"],
+                "fundamentals_staging",
+                "warning",
+            )
+        )
+    for kind, run_id, table_name, status in sorted(runs):
         rows = store.query(
             "SELECT * FROM ingest_log WHERE run_id = ? AND table_name = ?",
             (run_id, table_name),
         )
         if len(rows) != 1 or rows[0]["status"] != status:
             raise ValueError(f"{kind} staging outcome no longer matches the plan")
-    for evidence in (
-        stage["prices"]["snapshot"],
-        stage["fundamentals"]["companyfacts_snapshot"],
-        stage["fundamentals"]["submissions_snapshot"],
-    ):
-        rows = store.query(
-            "SELECT payload_sha256 FROM raw_snapshots WHERE snapshot_id = ?",
-            (evidence["snapshot_id"],),
-        )
-        if len(rows) != 1 or rows[0]["payload_sha256"] != evidence["payload_sha256"]:
-            raise ValueError("staged provider evidence no longer matches the plan")
+    for entrant in entrants:
+        for evidence in (
+            entrant["prices"]["snapshot"],
+            entrant["fundamentals"]["companyfacts_snapshot"],
+            entrant["fundamentals"]["submissions_snapshot"],
+        ):
+            rows = store.query(
+                "SELECT payload_sha256 FROM raw_snapshots WHERE snapshot_id = ?",
+                (evidence["snapshot_id"],),
+            )
+            if len(rows) != 1 or rows[0]["payload_sha256"] != evidence["payload_sha256"]:
+                raise ValueError("staged provider evidence no longer matches the plan")
 
 
 def _rebuild_and_compare_base_plan(root: Path, database: Path, plan: dict[str, Any]) -> None:
@@ -1525,68 +1761,100 @@ def _rebuild_and_compare_base_plan(root: Path, database: Path, plan: dict[str, A
         raise ValueError("official/source plan changed after operator review")
 
 
-def _source_files(root: Path, *, event_path: Path, reference_stem: Path) -> dict[str, Path]:
-    stem = _under_root(root, reference_stem, label="reference stem", require_file=False)
-    files = {
-        "event": _under_root(root, event_path, label="event manifest"),
-        "issuer_ciks": Path(f"{stem}_issuer_ciks.csv"),
-        "security_issuers": Path(f"{stem}_security_issuers.csv"),
-        "provider_symbols": Path(f"{stem}_provider_symbols.csv"),
-        "review": Path(f"{stem}_review.csv"),
-    }
+def _source_files(root: Path, *, event_path: Path, reference_stems: list[Path]) -> dict[str, Path]:
+    if not reference_stems:
+        raise ValueError("at least one reviewed reference stem is required")
+    files = {"event": _under_root(root, event_path, label="event manifest")}
+    seen: set[Path] = set()
+    for index, stem_path in enumerate(reference_stems):
+        stem = _under_root(root, stem_path, label="reference stem", require_file=False)
+        if stem in seen:
+            raise ValueError("reference stems must be distinct")
+        seen.add(stem)
+        for kind, suffix in (
+            ("issuer_ciks", "_issuer_ciks.csv"),
+            ("security_issuers", "_security_issuers.csv"),
+            ("provider_symbols", "_provider_symbols.csv"),
+            ("review", "_review.csv"),
+        ):
+            files[f"reference_{index:02d}_{kind}"] = Path(f"{stem}{suffix}")
     for label, path in files.items():
         _under_root(root, path, label=label)
     return files
 
 
-def _load_reference_projection(
-    files: dict[str, Path], *, expected_effective_date: date, expected_ticker: str
-) -> dict[str, Any]:
-    review_path = files["review"]
+def _load_reference_projections(
+    files: dict[str, Path], *, expected_effective_date: date, expected_tickers: list[str]
+) -> list[dict[str, Any]]:
     suffix = "_review.csv"
-    if not review_path.name.endswith(suffix):
-        raise ValueError("reference review filename is not canonical")
-    stem = review_path.with_name(review_path.name[: -len(suffix)])
-    batch = merge_reference_batch_files([stem])
+    stems: list[Path] = []
+    for label in sorted(files):
+        if not label.endswith("_review"):
+            continue
+        review_path = files[label]
+        if not review_path.name.endswith(suffix):
+            raise ValueError("reference review filename is not canonical")
+        stems.append(review_path.with_name(review_path.name[: -len(suffix)]))
+    if not stems:
+        raise ValueError("at least one reviewed reference stem is required")
+    batch = merge_reference_batch_files(stems)
+    count = len(expected_tickers)
     if (
-        batch["accepted"] != 1
+        batch["accepted"] != count
         or batch["rejected"] != 0
-        or len(batch["issuer_rows"]) != 1
-        or len(batch["owner_rows"]) != 1
-        or len(batch["provider_rows"]) != 1
-        or len(batch["review_rows"]) != 1
+        or len(batch["issuer_rows"]) != count
+        or len(batch["owner_rows"]) != count
+        or len(batch["provider_rows"]) != count
+        or len(batch["review_rows"]) != count
     ):
-        raise ValueError("activation requires exactly one complete accepted reference")
-    issuer = _json_safe(batch["issuer_rows"][0])
-    owner = _json_safe(batch["owner_rows"][0])
-    provider = _json_safe(batch["provider_rows"][0])
-    review = _json_safe(batch["review_rows"][0])
-    if (
-        review["ticker"] != expected_ticker
-        or issuer["canonical_ticker"] != expected_ticker
-        or provider["provider_symbol"] != expected_ticker
-        or date.fromisoformat(issuer["effective_start"]) != expected_effective_date
-        or date.fromisoformat(owner["effective_start"]) != expected_effective_date
-        or date.fromisoformat(provider["data_start"]) != expected_effective_date
-        or review["review_status"] != "accepted"
-    ):
-        raise ValueError(
-            f"reviewed entering reference does not describe {expected_ticker} at the event"
+        raise ValueError("activation requires exactly one complete accepted reference per addition")
+    reviews = {str(row["ticker"]): _json_safe(row) for row in batch["review_rows"]}
+    if set(reviews) != set(expected_tickers) or len(reviews) != count:
+        raise ValueError("reviewed entering references do not match the official additions")
+    owners = [_json_safe(row) for row in batch["owner_rows"]]
+    issuers = [_json_safe(row) for row in batch["issuer_rows"]]
+    providers = [_json_safe(row) for row in batch["provider_rows"]]
+    references: list[dict[str, Any]] = []
+    for ticker in sorted(expected_tickers):
+        review = reviews[ticker]
+        matching_owners = [row for row in owners if row["security_id"] == review["security_id"]]
+        matching_issuers = [row for row in issuers if row["issuer_id"] == review["issuer_id"]]
+        matching_providers = [
+            row for row in providers if row["security_id"] == review["security_id"]
+        ]
+        if len(matching_owners) != 1 or len(matching_issuers) != 1 or len(matching_providers) != 1:
+            raise ValueError(f"reviewed entering reference is incomplete for {ticker}")
+        owner = matching_owners[0]
+        issuer = matching_issuers[0]
+        provider = matching_providers[0]
+        if (
+            review["ticker"] != ticker
+            or issuer["canonical_ticker"] != ticker
+            or provider["provider_symbol"] != ticker
+            or owner["issuer_id"] != review["issuer_id"]
+            or date.fromisoformat(issuer["effective_start"]) != expected_effective_date
+            or date.fromisoformat(owner["effective_start"]) != expected_effective_date
+            or date.fromisoformat(provider["data_start"]) != expected_effective_date
+            or review["review_status"] != "accepted"
+        ):
+            raise ValueError(f"reviewed entering reference does not describe {ticker} at the event")
+        if not _SHA256.fullmatch(review["sec_payload_sha256"]) or not _SHA256.fullmatch(
+            review["price_payload_sha256"]
+        ):
+            raise ValueError("reviewed entering reference lacks source fingerprints")
+        references.append(
+            {
+                "ticker": ticker,
+                "security_id": owner["security_id"],
+                "issuer_id": owner["issuer_id"],
+                "cik": issuer["cik"],
+                "issuer": issuer,
+                "owner": owner,
+                "provider": provider,
+                "review": review,
+            }
         )
-    if not _SHA256.fullmatch(review["sec_payload_sha256"]) or not _SHA256.fullmatch(
-        review["price_payload_sha256"]
-    ):
-        raise ValueError("reviewed entering reference lacks source fingerprints")
-    return {
-        "ticker": expected_ticker,
-        "security_id": owner["security_id"],
-        "issuer_id": owner["issuer_id"],
-        "cik": issuer["cik"],
-        "issuer": issuer,
-        "owner": owner,
-        "provider": provider,
-        "review": review,
-    }
+    return references
 
 
 def _validate_event_batch(
@@ -1602,34 +1870,33 @@ def _validate_event_batch(
         }
         for event in events
     ]
-    actions = sorted(row["action"] for row in projection)
-    tickers = {row["ticker"] for row in projection}
+    additions = [row for row in projection if row["action"] == "addition"]
+    deletions = [row for row in projection if row["action"] == "deletion"]
+    tickers = [row["ticker"] for row in projection]
     if (
-        len(projection) != 2
-        or actions != ["addition", "deletion"]
-        or len(tickers) != 2
+        not additions
+        or len(additions) + len(deletions) != len(projection)
+        or len(set(tickers)) != len(tickers)
         or any(row["effective_date"] != expected_effective_date.isoformat() for row in projection)
         or any(row["source"] != official_release_url for row in projection)
     ):
         raise ValueError(
-            "event manifest must be exactly one official addition and one official "
-            "deletion, both at the expected effective date and official release"
+            "event manifest must hold at least one official addition and only official "
+            "additions and deletions, one row per ticker, all at the expected effective date "
+            "and official release"
         )
     return sorted(projection, key=lambda row: (row["action"], row["ticker"]))
 
 
-def _addition_ticker(event_projection: list[dict[str, str]]) -> str:
-    additions = [row["ticker"] for row in event_projection if row["action"] == "addition"]
-    if len(additions) != 1:
-        raise ValueError("event manifest must contain exactly one addition")
-    return additions[0]
+def _addition_tickers(event_projection: list[dict[str, str]]) -> list[str]:
+    additions = sorted(row["ticker"] for row in event_projection if row["action"] == "addition")
+    if not additions:
+        raise ValueError("event manifest must contain at least one addition")
+    return additions
 
 
-def _deletion_ticker(event_projection: list[dict[str, str]]) -> str:
-    deletions = [row["ticker"] for row in event_projection if row["action"] == "deletion"]
-    if len(deletions) != 1:
-        raise ValueError("event manifest must contain exactly one deletion")
-    return deletions[0]
+def _deletion_tickers(event_projection: list[dict[str, str]]) -> list[str]:
+    return sorted(row["ticker"] for row in event_projection if row["action"] == "deletion")
 
 
 def _compare_event_projections(

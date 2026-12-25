@@ -1,0 +1,2 @@
+security_id,issuer_id,effective_start,effective_end,verified_date,source
+aios:bounded:sp500:ilmn,aios:issuer:sec:0001110803,2026-09-21,2026-09-22,2026-10-06,https://data.sec.gov/submissions/CIK0001110803.json
